@@ -1,5 +1,14 @@
 <template>
-  <div class="space-y-6 pb-6">
+  <ResidentDashboard
+    v-if="role === 'Resident'"
+    :households="households"
+    :centers="centers"
+    :announcements="announcements"
+    :hazard-maps="hazardMaps"
+    :is-loading="isLoading"
+    :load-warning="loadWarning"
+  />
+  <div v-else class="space-y-6 pb-6">
     <!-- Breadcrumb & Page Header -->
     <header class="space-y-3">
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
@@ -590,6 +599,7 @@ import * as evacuationCentersApi from '@/services/evacuationCentersApi'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as mapsApi from '@/services/mapsApi'
 import { NOAH_HAZARD_LAYERS } from '@/services/noahHazardLayers'
+import ResidentDashboard from '@/components/dashboard/ResidentDashboard.vue'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -601,6 +611,7 @@ const smsNotifications = ref([])
 const previewMap = ref(null)
 const updatedAt = ref('')
 const loadIssues = ref([])
+const isLoading = ref(true)
 
 const role = computed(() => authStore.user?.role)
 const roleDescriptions = {
@@ -859,6 +870,7 @@ onMounted(async () => {
     if (smsResult.status === 'fulfilled') smsNotifications.value = smsResult.value.data
     else loadIssues.value.push('SMS broadcasts')
   }
+  isLoading.value = false
   updatedAt.value = formatDate(new Date())
 })
 </script>

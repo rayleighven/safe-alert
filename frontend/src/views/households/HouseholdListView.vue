@@ -5,14 +5,17 @@
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
         <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
         <span class="text-slate-300" aria-hidden="true">/</span>
-        <span class="text-slate-800">Household Records</span>
+          <span class="text-slate-800">{{ isResident ? 'My Household' : 'Household Records' }}</span>
       </nav>
 
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Household Records</h1>
+          <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{{ isResident ? 'My Household' : 'Household Records' }}</h1>
           <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
+            <template v-if="isResident">View your household details and the members linked to your household.</template>
+            <template v-else>
             Registered household records, CART vulnerability profiles, and evacuation prioritization.
+            </template>
           </p>
         </div>
         <router-link
@@ -29,7 +32,7 @@
     </header>
 
     <!-- Filters & Search Toolbar -->
-    <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card sm:p-4">
+    <div v-if="!isResident" class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card sm:p-4">
       <div class="relative min-w-0 flex-1">
         <label for="household-search" class="sr-only">Search households</label>
         <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400" aria-hidden="true">
@@ -83,7 +86,7 @@
       </div>
       <h3 class="mt-4 text-sm font-bold text-slate-800">No households found</h3>
       <p class="mt-1 text-xs text-slate-500">
-        {{ searchQuery || priorityFilter ? 'Try clearing your filters or search keywords.' : 'No household records have been registered yet.' }}
+        {{ searchQuery || priorityFilter ? 'Try clearing your filters or search keywords.' : (isResident ? 'No household record is linked to this account. Contact your barangay office for help.' : 'No household records have been registered yet.') }}
       </p>
       <button
         v-if="searchQuery || priorityFilter"
@@ -104,8 +107,9 @@
               <th scope="col" class="py-3 px-4">Head of Family</th>
               <th scope="col" class="py-3 px-4">Purok</th>
               <th scope="col" class="py-3 px-4 text-center">Members</th>
-              <th scope="col" class="py-3 px-4">Priority</th>
-              <th scope="col" class="py-3 px-4 text-right">Score</th>
+              <th v-if="!isResident" scope="col" class="py-3 px-4">Priority</th>
+              <th v-if="!isResident" scope="col" class="py-3 px-4 text-right">Score</th>
+              <th v-if="isResident" scope="col" class="py-3 px-4 text-right">Household details</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
@@ -121,7 +125,7 @@
               <td class="py-3.5 px-4 font-medium text-slate-700">{{ household.head_of_family }}</td>
               <td class="py-3.5 px-4 text-slate-600">{{ household.purok }}</td>
               <td class="py-3.5 px-4 text-center tabular-nums font-semibold text-slate-700">{{ household.total_members }}</td>
-              <td class="py-3.5 px-4">
+              <td v-if="!isResident" class="py-3.5 px-4">
                 <span
                   v-if="household.evacuation_priority"
                   :class="priorityBadgeClass(household.evacuation_priority)"
@@ -133,15 +137,21 @@
                   Not assessed
                 </span>
               </td>
-              <td class="py-3.5 px-4 text-right tabular-nums font-bold text-slate-800">
+              <td v-if="!isResident" class="py-3.5 px-4 text-right tabular-nums font-bold text-slate-800">
                 {{ household.priority_score !== null && household.priority_score !== undefined ? household.priority_score + '%' : '—' }}
+              </td>
+              <td v-if="isResident" class="py-3.5 px-4 text-right">
+                <router-link :to="{ name: 'household-detail', params: { id: household.household_id } }" class="inline-flex min-h-10 items-center rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800" @click.stop>
+                  View members
+                </router-link>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="border-t border-slate-100 px-4 py-3 text-right text-xs font-medium text-slate-500">
-        Showing {{ filteredHouseholds.length }} of {{ households.length }} registered households
+        <template v-if="isResident">Your household record · {{ households[0]?.total_members || 0 }} member(s)</template>
+        <template v-else>Showing {{ filteredHouseholds.length }} of {{ households.length }} registered households</template>
       </div>
     </div>
   </div>
@@ -163,6 +173,7 @@ const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const priorityFilter = ref('')
 
 const isSecretary = computed(() => authStore.user?.role === 'Barangay Secretary')
+const isResident = computed(() => authStore.user?.role === 'Resident')
 
 const filteredHouseholds = computed(() => {
   return households.value.filter((h) => {
