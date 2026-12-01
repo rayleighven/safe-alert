@@ -54,7 +54,7 @@
       >
         <!-- Optional Image Cover -->
         <div v-if="a.image || a.image_url" class="-mx-5 -mt-5 sm:-mx-6 sm:-mt-6 mb-4 overflow-hidden border-b border-slate-100 bg-slate-100">
-          <img :src="a.image || a.image_url" :alt="`${a.title} image`" class="h-56 w-full object-cover" />
+          <ImageWithFallback :src="a.image || a.image_url" :alt="`${a.title} image`" img-class="h-56 w-full object-cover" fallback-class="h-56 w-full" />
         </div>
 
         <!-- Title & Category Badges -->
@@ -112,6 +112,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import * as announcementsApi from '@/services/announcementsApi'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 
 const authStore = useAuthStore()
 const announcements = ref([])

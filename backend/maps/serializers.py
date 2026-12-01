@@ -1,5 +1,6 @@
 from PIL import Image, UnidentifiedImageError
 from rest_framework import serializers
+from core.serializers import StrictModelSerializer
 
 from .models import HazardMap
 
@@ -7,7 +8,7 @@ from .models import HazardMap
 BUILT_IN_NOAH_TYPES = {'Flood', 'Storm Surge', 'Landslide'}
 
 
-class HazardMapSerializer(serializers.ModelSerializer):
+class HazardMapSerializer(StrictModelSerializer):
     class Meta:
         model = HazardMap
         fields = [

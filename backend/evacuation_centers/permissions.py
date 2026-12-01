@@ -60,6 +60,10 @@ class EvacuationRecordPermission(BasePermission):
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
+        # Evacuation records contain household location and movement details.
+        # Residents can view center information, but not operational rosters.
+        if request.user.role == UserRole.RESIDENT:
+            return False
         if request.method in SAFE_METHODS:
             return True
         return request.user.role in [UserRole.BARANGAY_SECRETARY, UserRole.BARANGAY_KAGAWAD_TANOD]

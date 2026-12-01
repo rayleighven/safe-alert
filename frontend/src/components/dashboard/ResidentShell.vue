@@ -12,8 +12,20 @@
         </router-link>
 
         <nav aria-label="Resident navigation" class="order-3 -mx-1 flex w-full gap-1 overflow-x-auto pb-0.5 sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:justify-center">
-          <router-link v-for="item in links" :key="item.to" :to="item.to" class="resident-link">
-            {{ item.label }}
+          <router-link
+            v-for="item in links"
+            :key="item.to"
+            :to="item.to"
+            class="resident-link"
+            :aria-label="item.label === 'Updates' && unreadUpdateCount ? `Updates, ${unreadUpdateCount} new` : undefined"
+          >
+            <span>{{ item.label }}</span>
+            <span
+              v-if="item.label === 'Updates' && unreadUpdateCount"
+              class="update-count"
+              :class="route.path === item.to ? 'bg-[#123c43] text-white' : 'bg-[#f6bd60] text-[#123c43]'"
+              aria-hidden="true"
+            >{{ unreadUpdateCount > 99 ? '99+' : unreadUpdateCount }}</span>
           </router-link>
         </nav>
 
@@ -46,15 +58,20 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import logo from '@/assets/images/safe-alert-logo.png'
+import * as announcementsApi from '@/services/announcementsApi'
 
 const authStore = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const showLogoutConfirm = ref(false)
+const unreadUpdateCount = ref(0)
+const announcementsSeenKey = computed(() => `safe-alert:resident-updates-seen:${authStore.user?.user_id || 'resident'}`)
+let updatesPollTimer
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'Resident')
 const links = [
   { label: 'Home', to: '/dashboard' },
@@ -64,6 +81,52 @@ const links = [
   { label: 'Updates', to: '/announcements' },
   { label: 'Profile', to: '/profile' },
 ]
+
+function getSeenAnnouncementIds() {
+  try {
+    const stored = localStorage.getItem(announcementsSeenKey.value)
+    return stored === null ? null : new Set(JSON.parse(stored))
+  } catch {
+    return new Set()
+  }
+}
+
+async function refreshUpdateCount() {
+  try {
+    const response = await announcementsApi.listAnnouncements()
+    const announcements = Array.isArray(response.data) ? response.data : []
+    const currentIds = announcements.map((item) => item.announcement_id).filter(Boolean)
+    let seenIds = getSeenAnnouncementIds()
+
+    // Use the current feed as a baseline on first visit; only later posts are new.
+    if (seenIds === null) {
+      seenIds = new Set(currentIds)
+      localStorage.setItem(announcementsSeenKey.value, JSON.stringify([...seenIds]))
+    }
+
+    if (route.path === '/announcements') {
+      currentIds.forEach((id) => seenIds.add(id))
+      localStorage.setItem(announcementsSeenKey.value, JSON.stringify([...seenIds]))
+      unreadUpdateCount.value = 0
+      return
+    }
+
+    unreadUpdateCount.value = currentIds.filter((id) => !seenIds.has(id)).length
+  } catch {
+    // Keep the last known count if announcements are temporarily unavailable.
+  }
+}
+
+watch(() => route.path, (path) => {
+  if (path === '/announcements') refreshUpdateCount()
+})
+
+onMounted(() => {
+  refreshUpdateCount()
+  updatesPollTimer = window.setInterval(refreshUpdateCount, 60_000)
+})
+
+onUnmounted(() => window.clearInterval(updatesPollTimer))
 
 async function confirmLogout() {
   showLogoutConfirm.value = false
@@ -79,5 +142,9 @@ async function confirmLogout() {
 
 .resident-link.router-link-active {
   @apply bg-[#f6bd60] text-[#123c43] hover:bg-[#ffd27e] hover:text-[#123c43];
+}
+
+.update-count {
+  @apply inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums;
 }
 </style>

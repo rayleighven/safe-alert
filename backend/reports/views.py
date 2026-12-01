@@ -134,8 +134,8 @@ class MyHouseholdReportView(APIView):
         buffer = build_pdf_report(
             title='My Household Report',
             subtitle=str(household.barangay),
-            headers=HOUSEHOLD_HEADERS,
-            rows=[_household_row(household)],
+            headers=HOUSEHOLD_HEADERS[:4],
+            rows=[_household_row(household)[:4]],
             generated_by=request.user.get_full_name() or request.user.username,
         )
 

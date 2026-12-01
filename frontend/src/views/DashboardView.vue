@@ -624,15 +624,18 @@ const roleDescriptions = {
 }
 const roleDescription = computed(() => roleDescriptions[role.value] || '')
 const locationDescription = computed(() => {
+  if (role.value === 'MDRRMO Officer') {
+    return 'Baclayon, Bohol · All barangays'
+  }
   const barangay = authStore.user?.barangay_name
   return barangay ? `Baclayon, Bohol · Barangay ${barangay}` : 'Municipality of Baclayon, Bohol · All barangays'
 })
 const canCreateHousehold = computed(() => role.value === 'Barangay Secretary')
 const canViewHouseholds = computed(() => [
-  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'MDRRMO Officer', 'Resident',
+  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident',
 ].includes(role.value))
 const canViewVulnerabilityDetails = computed(() => [
-  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'MDRRMO Officer',
+  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer',
 ].includes(role.value))
 const hasSmsAccess = computed(() => role.value !== 'Resident')
 const canAuthorizeSms = computed(() => role.value === 'BDRRMC Chairperson')
@@ -718,9 +721,9 @@ const purokStats = computed(() => {
   const groups = new Map()
   for (const household of households.value) {
     if (!household.evacuation_priority) continue
-    const name = household.purok || 'Unassigned'
-    if (!groups.has(name)) groups.set(name, { name, high: 0, medium: 0, low: 0, total: 0 })
-    const group = groups.get(name)
+    const purok = household.purok || 'Unassigned'
+    if (!groups.has(purok)) groups.set(purok, { name: purok, high: 0, medium: 0, low: 0, total: 0 })
+    const group = groups.get(purok)
     const key = household.evacuation_priority.toLowerCase()
     if (key in group) {
       group[key] += 1

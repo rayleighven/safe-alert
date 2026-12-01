@@ -197,7 +197,7 @@ onBeforeUnmount(closePreview)
           <div class="min-w-0 flex-1">
             <h2 class="text-base font-bold text-slate-900">My Household Report</h2>
             <p class="mt-1 text-xs sm:text-sm text-slate-500 leading-relaxed">
-              Official summary of your registered household details and evacuation prioritization profile.
+              Summary of your registered household details and family members.
             </p>
 
             <div class="mt-4">

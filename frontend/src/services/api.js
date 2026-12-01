@@ -3,6 +3,9 @@ import { useAuthStore } from '@/stores/auth'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
+  // A request that cannot reach the server must fail visibly instead of
+  // leaving a page in a permanent loading state.
+  timeout: 20_000,
 })
 
 api.interceptors.request.use((config) => {
@@ -16,12 +19,17 @@ api.interceptors.request.use((config) => {
 let isRefreshing = false
 let refreshSubscribers = []
 
-function subscribeTokenRefresh(callback) {
-  refreshSubscribers.push(callback)
+function subscribeTokenRefresh(resolve, reject) {
+  refreshSubscribers.push({ resolve, reject })
 }
 
 function onTokenRefreshed(newToken) {
-  refreshSubscribers.forEach((callback) => callback(newToken))
+  refreshSubscribers.forEach(({ resolve }) => resolve(newToken))
+  refreshSubscribers = []
+}
+
+function onTokenRefreshFailed(error) {
+  refreshSubscribers.forEach(({ reject }) => reject(error))
   refreshSubscribers = []
 }
 
@@ -49,11 +57,11 @@ api.interceptors.response.use(
       !isAuthEndpoint(originalRequest.url)
     ) {
       if (isRefreshing) {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
           subscribeTokenRefresh((newToken) => {
             originalRequest.headers.Authorization = `Bearer ${newToken}`
             resolve(api(originalRequest))
-          })
+          }, reject)
         })
       }
 
@@ -68,6 +76,7 @@ api.interceptors.response.use(
         return api(originalRequest)
       } catch (refreshError) {
         isRefreshing = false
+        onTokenRefreshFailed(refreshError)
         authStore.clearSession()
         window.location.href = '/login'
         return Promise.reject(refreshError)

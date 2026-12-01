@@ -1,12 +1,15 @@
 from PIL import Image, UnidentifiedImageError
+from django.utils import timezone
 from rest_framework import serializers
+from core.serializers import StrictModelSerializer
 
+from core.choices import DisasterStatus, EntryStatus
 from core.models import Disaster
 
 from .models import EvacuationCenter, EvacuationRecord
 
 
-class EvacuationCenterSerializer(serializers.ModelSerializer):
+class EvacuationCenterSerializer(StrictModelSerializer):
     class Meta:
         model = EvacuationCenter
         fields = [
@@ -54,14 +57,14 @@ class EvacuationCenterSerializer(serializers.ModelSerializer):
         return attrs
 
 
-class DisasterSerializer(serializers.ModelSerializer):
+class DisasterSerializer(StrictModelSerializer):
     class Meta:
         model = Disaster
         fields = ['disaster_id', 'type', 'name', 'status', 'declared_at', 'resolved_at']
         read_only_fields = ['disaster_id', 'declared_at']
 
 
-class EvacuationRecordSerializer(serializers.ModelSerializer):
+class EvacuationRecordSerializer(StrictModelSerializer):
     class Meta:
         model = EvacuationRecord
         fields = [
@@ -69,3 +72,31 @@ class EvacuationRecordSerializer(serializers.ModelSerializer):
             'has_water', 'has_electricity', 'has_medical', 'has_food', 'discharged_at',
         ]
         read_only_fields = ['record_id']
+
+    def validate(self, attrs):
+        center = attrs.get('center', getattr(self.instance, 'center', None))
+        household = attrs.get('household', getattr(self.instance, 'household', None))
+        disaster = attrs.get('disaster', getattr(self.instance, 'disaster', None))
+        entry_status = attrs.get(
+            'entry_status',
+            getattr(self.instance, 'entry_status', EntryStatus.CHECKED_IN),
+        )
+
+        if center and household and center.barangay_id != household.barangay_id:
+            raise serializers.ValidationError({
+                'household': 'The household and evacuation center must belong to the same barangay.'
+            })
+
+        was_checked_in = self.instance and self.instance.entry_status == EntryStatus.CHECKED_IN
+        is_checking_in = entry_status == EntryStatus.CHECKED_IN and not was_checked_in
+        is_new_check_in = self.instance is None and entry_status == EntryStatus.CHECKED_IN
+        if (is_checking_in or is_new_check_in) and disaster and disaster.status != DisasterStatus.ONGOING:
+            raise serializers.ValidationError({
+                'disaster': 'Households can only check in during an ongoing disaster.'
+            })
+
+        if entry_status == EntryStatus.DEPARTED:
+            attrs.setdefault('discharged_at', timezone.now())
+        else:
+            attrs['discharged_at'] = None
+        return attrs

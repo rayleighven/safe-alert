@@ -1,10 +1,14 @@
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import generics, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -17,13 +21,16 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from axes.models import AccessAttempt
 from core.choices import AuditAction
 from core.utils import get_client_ip, write_audit_log
+from core.email_service import send_email
 
-from .models import User
+from .models import PasswordResetCode, User
 from .permissions import IsBarangaySecretary
 from .serializers import (
     ChangePasswordSerializer,
     CreateResidentAccountSerializer,
     CustomTokenObtainPairSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
     UserAdminSerializer,
     UserProfileSerializer,
 )
@@ -161,6 +168,98 @@ class ChangePasswordView(APIView):
         )
 
 
+class PasswordResetRequestView(APIView):
+    """Issue a short-lived, single-use code without exposing account existence."""
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'password_reset_request'
+
+    GENERIC_RESPONSE = {'detail': 'If an active account uses that email address, a reset code has been sent.'}
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Do not reveal whether the submitted address belongs to an account.
+        user = User.objects.filter(
+            email__iexact=serializer.validated_data['email'],
+            is_active=True,
+            status='Active',
+        ).first()
+        if not user or settings.EMAIL_DRY_RUN or not settings.EMAIL_HOST:
+            return Response(self.GENERIC_RESPONSE, status=status.HTTP_200_OK)
+
+        otp = f'{secrets.randbelow(1_000_000):06d}'
+        expires_at = timezone.now() + timedelta(minutes=settings.PASSWORD_RESET_OTP_TTL_MINUTES)
+        with transaction.atomic():
+            PasswordResetCode.objects.filter(user=user, used_at__isnull=True).update(used_at=timezone.now())
+            reset_code = PasswordResetCode.objects.create(
+                user=user,
+                code_hash=make_password(otp),
+                expires_at=expires_at,
+            )
+            result = send_email(
+                subject='Your SAFE-ALERT password reset code',
+                message=(
+                    f'Your SAFE-ALERT password reset code is: {otp}\n\n'
+                    f'This code expires in {settings.PASSWORD_RESET_OTP_TTL_MINUTES} minutes. '
+                    'If you did not request a password reset, you can ignore this email.'
+                ),
+                recipients=[user.email],
+            )
+            if result['status'] != 'Sent':
+                # Do not leave a usable OTP behind when email delivery fails.
+                reset_code.delete()
+        return Response(self.GENERIC_RESPONSE, status=status.HTTP_200_OK)
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'password_reset_confirm'
+
+    INVALID_CODE_RESPONSE = {'otp': 'This reset code is invalid, expired, or has already been used.'}
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        now = timezone.now()
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(
+                email__iexact=serializer.validated_data['email'],
+                is_active=True,
+                status='Active',
+            ).first()
+            if not user:
+                raise ValidationError(self.INVALID_CODE_RESPONSE)
+            reset_code = PasswordResetCode.objects.select_for_update().filter(
+                user=user,
+                used_at__isnull=True,
+            ).order_by('-created_at').first()
+            if (
+                not reset_code
+                or reset_code.expires_at <= now
+                or reset_code.attempts >= settings.PASSWORD_RESET_OTP_MAX_ATTEMPTS
+                or not check_password(serializer.validated_data['otp'], reset_code.code_hash)
+            ):
+                if reset_code and reset_code.used_at is None:
+                    reset_code.attempts += 1
+                    if reset_code.attempts >= settings.PASSWORD_RESET_OTP_MAX_ATTEMPTS:
+                        reset_code.used_at = now
+                    reset_code.save(update_fields=['attempts', 'used_at'])
+                raise ValidationError(self.INVALID_CODE_RESPONSE)
+
+            user.set_password(serializer.validated_data['new_password'])
+            user.must_change_password = False
+            user.save(update_fields=['password', 'must_change_password'])
+            reset_code.used_at = now
+            reset_code.save(update_fields=['used_at'])
+            for token in OutstandingToken.objects.filter(user=user):
+                BlacklistedToken.objects.get_or_create(token=token)
+
+        return Response({'detail': 'Password reset successfully. You can now sign in.'}, status=status.HTTP_200_OK)
+
+
 class UserAdminViewSet(viewsets.ModelViewSet):
     """
     Full account management for the Barangay Secretary: create, list,
@@ -174,17 +273,66 @@ class UserAdminViewSet(viewsets.ModelViewSet):
         """Never expose accounts outside the requesting secretary's barangay."""
         if not self.request.user.barangay_id:
             return User.objects.none()
-        return User.objects.filter(barangay_id=self.request.user.barangay_id).order_by('username')
+        return User.objects.filter(barangay_id=self.request.user.barangay_id).select_related(
+            'resident_household'
+        ).order_by('username')
 
     def perform_create(self, serializer):
-        instance = serializer.save()
+        # Creation needs a custom response when credentials are shown once or
+        # mailed, so `create()` below owns this workflow.
+        raise NotImplementedError
+
+    @staticmethod
+    def _send_account_credentials(user, password):
+        return send_email(
+            subject='Your SAFE-ALERT account credentials',
+            message=(
+                'A SAFE-ALERT account has been created for you.\n\n'
+                f'Username: {user.username}\n'
+                f'Temporary password: {password}\n\n'
+                'If you did not request a SAFE-ALERT account, contact your Barangay Secretary.\n'
+                'You will be asked to choose your own password the first time you sign in.'
+            ),
+            recipients=[user.email],
+        )
+
+    @staticmethod
+    def _email_delivery_is_ready():
+        return not settings.EMAIL_DRY_RUN and bool(settings.EMAIL_HOST)
+
+    def _create_with_credentials(self, serializer, request):
+        delivery_method = serializer.validated_data['credential_delivery']
+        if delivery_method == 'email' and not self._email_delivery_is_ready():
+            raise ValidationError({
+                'credential_delivery': 'Email delivery is not configured. Set up live SMTP or choose Show once on screen.'
+            })
+
+        with transaction.atomic():
+            instance = serializer.save()
+            if delivery_method == 'email':
+                email_result = self._send_account_credentials(instance, serializer.generated_password)
+                if email_result['status'] != 'Sent':
+                    raise ValidationError({'credential_delivery': 'Credentials could not be emailed. The account was not created.'})
+
         write_audit_log(
             user=self.request.user,
             action=AuditAction.CREATE,
             table_affected='users',
             record_id=instance.user_id,
-            request=self.request,
+            request=request,
         )
+        response_data = UserAdminSerializer(instance).data
+        if delivery_method == 'screen':
+            # This value exists only in this creation response. It is never
+            # stored in the database, audit logs, or later account responses.
+            response_data['temporary_password'] = serializer.generated_password
+        return response_data
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = self._create_with_credentials(serializer, request)
+        return Response(data, status=status.HTTP_201_CREATED)
 
     def perform_update(self, serializer):
         instance = serializer.save()
@@ -247,12 +395,5 @@ class UserAdminViewSet(viewsets.ModelViewSet):
         """
         serializer = CreateResidentAccountSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
-        write_audit_log(
-            user=request.user,
-            action=AuditAction.CREATE,
-            table_affected='users',
-            record_id=user.user_id,
-            request=request,
-        )
-        return Response(UserAdminSerializer(user).data, status=status.HTTP_201_CREATED)
+        data = self._create_with_credentials(serializer, request)
+        return Response(data, status=status.HTTP_201_CREATED)

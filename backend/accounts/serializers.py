@@ -1,14 +1,30 @@
+import secrets
+
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ObjectDoesNotExist
 from PIL import Image, UnidentifiedImageError
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from core.choices import UserRole, UserStatus
+from core.serializers import StrictRequiredFieldsMixin, StrictModelSerializer, StrictSerializer
 from core.models import Barangay
 from .models import User, UserAddress
+from .usernames import generate_resident_username, suggest_staff_username
 
 
-class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+class CredentialDeliverySerializerMixin:
+    """Generates an initial password and records how it may be delivered."""
+    def _set_generated_password(self):
+        # URL-safe characters make the password easy to copy from an email or
+        # a one-time dialog while still being cryptographically random.
+        password = secrets.token_urlsafe(18)
+        validate_password(password)
+        self.generated_password = password
+        return password
+
+
+class CustomTokenObtainPairSerializer(StrictRequiredFieldsMixin, TokenObtainPairSerializer):
     """
     Extends the default JWT login serializer to:
     - reject login for users whose status is not Active
@@ -56,13 +72,14 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             'avatar': avatar_url,
             'role': self.user.role,
             'status': self.user.status,
+            'must_change_password': self.user.must_change_password,
             'barangay_id': str(self.user.barangay_id) if self.user.barangay_id else None,
             'barangay_name': self.user.barangay.name if self.user.barangay else None,
         }
         return data
 
 
-class UserAddressSerializer(serializers.ModelSerializer):
+class UserAddressSerializer(StrictModelSerializer):
     class Meta:
         model = UserAddress
         fields = [
@@ -72,7 +89,7 @@ class UserAddressSerializer(serializers.ModelSerializer):
         read_only_fields = ['address_id']
 
 
-class UserProfileSerializer(serializers.ModelSerializer):
+class UserProfileSerializer(StrictModelSerializer):
     """
     Self-service profile serializer. Role, status, and barangay are
     read-only here — only a Barangay Secretary (via UserAdminSerializer)
@@ -85,9 +102,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'user_id', 'username', 'email', 'first_name', 'last_name',
-            'avatar', 'role', 'status', 'barangay', 'barangay_name', 'addresses',
+            'avatar', 'role', 'status', 'must_change_password', 'barangay',
+            'barangay_name', 'addresses',
         ]
-        read_only_fields = ['user_id', 'username', 'role', 'status', 'barangay']
+        read_only_fields = ['user_id', 'username', 'role', 'status', 'must_change_password', 'barangay']
 
     def validate_avatar(self, value):
         if value.size > 5 * 1024 * 1024:
@@ -104,7 +122,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
         return value
 
 
-class ChangePasswordSerializer(serializers.Serializer):
+class ChangePasswordSerializer(StrictSerializer):
     current_password = serializers.CharField(write_only=True)
     new_password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
@@ -127,11 +145,33 @@ class ChangePasswordSerializer(serializers.Serializer):
     def save(self, **kwargs):
         user = self.context['request'].user
         user.set_password(self.validated_data['new_password'])
-        user.save()
+        # Choosing a new password satisfies the first-login requirement.
+        user.must_change_password = False
+        user.save(update_fields=['password', 'must_change_password'])
         return user
 
 
-class UserAdminSerializer(serializers.ModelSerializer):
+class PasswordResetRequestSerializer(StrictSerializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetConfirmSerializer(StrictSerializer):
+    email = serializers.EmailField()
+    otp = serializers.RegexField(r'^\d{6}$', error_messages={'invalid': 'Enter the six-digit code from your email.'})
+    new_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(write_only=True)
+
+    def validate_new_password(self, value):
+        validate_password(value)
+        return value
+
+    def validate(self, attrs):
+        if attrs['new_password'] != attrs['confirm_password']:
+            raise serializers.ValidationError({'confirm_password': 'Passwords do not match.'})
+        return attrs
+
+
+class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializer):
     """
     Full account management serializer for the Barangay Secretary:
     create/edit any user's role, barangay assignment, and status.
@@ -142,20 +182,30 @@ class UserAdminSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
-    password = serializers.CharField(write_only=True, required=False, allow_blank=False)
-
+    resident_household_id = serializers.SerializerMethodField()
+    credential_delivery = serializers.ChoiceField(
+        choices=['email', 'screen'], write_only=True, required=False,
+        help_text='Send credentials by email or return the password once to the creator.',
+    )
+    # Optional: when omitted or blank the server suggests one from the name,
+    # so the Secretary can never be blocked by an "already taken" username.
+    username = serializers.CharField(max_length=150, required=False, allow_blank=True)
     class Meta:
         model = User
         fields = [
             'user_id', 'username', 'email', 'first_name', 'last_name',
-            'avatar', 'role', 'barangay', 'status', 'assigned_purok', 'password',
+            'avatar', 'role', 'barangay', 'status', 'assigned_purok',
+            'resident_household_id', 'credential_delivery', 'must_change_password',
         ]
-        read_only_fields = ['user_id', 'avatar']
+        read_only_fields = ['user_id', 'avatar', 'must_change_password']
 
-    def validate_password(self, value):
-        if value:
-            validate_password(value)
-        return value
+    def get_resident_household_id(self, obj):
+        if obj.role != UserRole.RESIDENT:
+            return None
+        try:
+            return str(obj.resident_household.household_id)
+        except ObjectDoesNotExist:
+            return None
 
     def validate_email(self, value):
         if not value:
@@ -167,7 +217,24 @@ class UserAdminSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('This email is already in use.')
         return value
 
+    def validate_username(self, value):
+        # Blank is allowed on create (the server suggests a username) and on
+        # update (leave the current username unchanged).
+        if not value:
+            return value
+        existing = User.objects.filter(username__iexact=value)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise serializers.ValidationError('This username is already taken.')
+        return value
+
     def validate(self, attrs):
+        if self.instance is None:
+            if not attrs.get('credential_delivery'):
+                raise serializers.ValidationError({'credential_delivery': 'Choose how to deliver the generated credentials.'})
+            if not attrs.get('email'):
+                raise serializers.ValidationError({'email': 'Email is required when creating an account.'})
         role = attrs.get('role', getattr(self.instance, 'role', None))
         request = self.context.get('request')
 
@@ -209,25 +276,32 @@ class UserAdminSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        password = validated_data.pop('password', None)
-        if not password:
-            raise serializers.ValidationError({'password': 'Password is required when creating a new account.'})
+        self.credential_delivery = validated_data.pop('credential_delivery')
+        username = (validated_data.pop('username', '') or '').strip()
+        password = self._set_generated_password()
         user = User(**validated_data)
+        user.username = username or suggest_staff_username(
+            validated_data.get('first_name', ''),
+            validated_data.get('last_name', ''),
+        )
+        user.must_change_password = True
         user.set_password(password)
         user.save()
         return user
 
     def update(self, instance, validated_data):
-        password = validated_data.pop('password', None)
+        # Credential delivery is a creation-only workflow; it must never be
+        # used to reset an existing account's password.
+        validated_data.pop('credential_delivery', None)
+        if not (validated_data.get('username') or '').strip():
+            validated_data.pop('username', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        if password:
-            instance.set_password(password)
         instance.save()
         return instance
 
 
-class CreateResidentAccountSerializer(serializers.Serializer):
+class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictSerializer):
     """
     Residents are never self-registered — the Barangay Secretary creates
     this account explicitly, tied to a specific household, when (or shortly
@@ -235,20 +309,10 @@ class CreateResidentAccountSerializer(serializers.Serializer):
     can come into existence.
     """
     household_id = serializers.UUIDField()
-    username = serializers.CharField(max_length=150)
-    email = serializers.EmailField(required=False, allow_blank=True)
+    email = serializers.EmailField()
+    credential_delivery = serializers.ChoiceField(choices=['email', 'screen'], write_only=True, required=False)
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    password = serializers.CharField(write_only=True)
-
-    def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
-            raise serializers.ValidationError('This username is already taken.')
-        return value
-
-    def validate_password(self, value):
-        validate_password(value)
-        return value
 
     def validate_household_id(self, value):
         # Imported here (not at module level) to avoid accounts/households
@@ -267,14 +331,23 @@ class CreateResidentAccountSerializer(serializers.Serializer):
         self._household = household
         return value
 
+    def validate(self, attrs):
+        if not attrs.get('credential_delivery'):
+            raise serializers.ValidationError({'credential_delivery': 'Choose how to deliver the generated credentials.'})
+        return attrs
+
     def create(self, validated_data):
         household = self._household
-        password = validated_data.pop('password')
+        self.credential_delivery = validated_data.pop('credential_delivery')
+        password = self._set_generated_password()
         validated_data.pop('household_id')
         user = User(
+            username=generate_resident_username(household.household_number),
             role=UserRole.RESIDENT,
             barangay=household.barangay,
             status=UserStatus.ACTIVE,
+            assigned_purok=household.purok,
+            must_change_password=True,
             **validated_data,
         )
         user.set_password(password)

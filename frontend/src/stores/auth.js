@@ -11,6 +11,7 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isAuthenticated: (state) => !!state.accessToken,
     role: (state) => (state.user ? state.user.role : null),
+    mustChangePassword: (state) => !!state.user?.must_change_password,
   },
 
   actions: {

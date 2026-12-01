@@ -52,7 +52,7 @@
         </div>
 
         <!-- Form Card -->
-        <form @submit.prevent="handleLogin" class="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-card">
+        <form data-skip-required-validation="true" @submit.prevent="handleLogin" class="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-card">
           <div class="space-y-4">
             <div>
               <label for="username" class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-700">Username</label>
@@ -94,11 +94,15 @@
                   </svg>
                 </button>
               </div>
+              <button type="button" class="mt-2 min-h-10 text-xs font-semibold text-blue-700 hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-200" @click="openPasswordRecovery">Forgot your password?</button>
             </div>
 
             <!-- Error and Lockout Banners -->
             <div v-if="isLockedOut" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700" role="alert">
               Too many invalid login attempts. Try again in {{ formattedRemainingTime }}.
+            </div>
+            <div v-else-if="loginSuccessMessage" class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800" role="status">
+              {{ loginSuccessMessage }}
             </div>
             <div v-else-if="errorMessage" class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700" role="alert">
               {{ errorMessage }}
@@ -126,6 +130,36 @@
         </p>
       </div>
     </section>
+    <div v-if="recoveryOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" @click.self="closePasswordRecovery" @keydown.escape="closePasswordRecovery">
+      <section class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="recovery-title">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-blue-700">Account recovery</p>
+            <h2 id="recovery-title" class="mt-1 text-xl font-extrabold tracking-tight text-slate-900">{{ recoveryStep === 'request' ? 'Reset your password' : 'Enter your reset code' }}</h2>
+          </div>
+          <button type="button" class="min-h-10 rounded-lg px-2 text-sm font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-300" aria-label="Close password recovery" @click="closePasswordRecovery">Close</button>
+        </div>
+        <form v-if="recoveryStep === 'request'" class="mt-5" @submit.prevent="requestRecoveryCode">
+          <p class="text-sm leading-6 text-slate-600">Enter the email address registered to your account. If it matches an active account, we’ll send a six-digit code.</p>
+          <label for="recovery-email" class="mt-4 block text-sm font-semibold text-slate-700">Email address</label>
+          <input id="recovery-email" v-model.trim="recoveryEmail" type="email" required autocomplete="email" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+          <p v-if="recoveryError" class="mt-3 text-sm font-medium text-red-700" role="alert">{{ recoveryError }}</p>
+          <p v-if="recoveryMessage" class="mt-3 text-sm font-medium text-emerald-700" role="status">{{ recoveryMessage }}</p>
+          <div class="mt-5 flex justify-end gap-3"><button type="button" class="min-h-11 rounded-xl px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100" @click="closePasswordRecovery">Cancel</button><button type="submit" :disabled="recoveryLoading" class="min-h-11 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-blue-300">{{ recoveryLoading ? 'Sending...' : 'Send code' }}</button></div>
+        </form>
+        <form v-else class="mt-5" @submit.prevent="confirmRecoveryCode">
+          <p class="text-sm leading-6 text-slate-600">Enter the six-digit code sent to <strong>{{ recoveryEmail }}</strong>, then choose a new password.</p>
+          <label for="recovery-otp" class="mt-4 block text-sm font-semibold text-slate-700">Reset code</label>
+          <input id="recovery-otp" v-model.trim="recoveryOtp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-base tracking-[0.25em] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+          <label for="recovery-password" class="mt-4 block text-sm font-semibold text-slate-700">New password</label>
+          <input id="recovery-password" v-model="recoveryPassword" type="password" required autocomplete="new-password" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+          <label for="recovery-confirm" class="mt-4 block text-sm font-semibold text-slate-700">Confirm new password</label>
+          <input id="recovery-confirm" v-model="recoveryPasswordConfirm" type="password" required autocomplete="new-password" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+          <p v-if="recoveryError" class="mt-3 text-sm font-medium text-red-700" role="alert">{{ recoveryError }}</p>
+          <div class="mt-5 flex flex-wrap justify-between gap-3"><button type="button" class="min-h-11 text-sm font-semibold text-blue-700 hover:text-blue-900" @click="recoveryStep = 'request'">Resend code</button><button type="submit" :disabled="recoveryLoading" class="min-h-11 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-blue-300">{{ recoveryLoading ? 'Resetting...' : 'Reset password' }}</button></div>
+        </form>
+      </section>
+    </div>
   </main>
 </template>
 
@@ -133,6 +167,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import * as authApi from '@/services/authApi'
 import churchBackground from '@/assets/images/baclayonchurch.jpg'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
 
@@ -140,10 +175,20 @@ const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const errorMessage = ref('')
+const loginSuccessMessage = ref('')
 const isLoading = ref(false)
 const lockoutUntil = ref(null)
 const lockedUsername = ref(null)
 const remainingSeconds = ref(0)
+const recoveryOpen = ref(false)
+const recoveryStep = ref('request')
+const recoveryEmail = ref('')
+const recoveryOtp = ref('')
+const recoveryPassword = ref('')
+const recoveryPasswordConfirm = ref('')
+const recoveryError = ref('')
+const recoveryMessage = ref('')
+const recoveryLoading = ref(false)
 
 const LOCKOUT_STORAGE_KEY = 'safe_alert_login_lockout'
 let countdownTimer = null
@@ -222,10 +267,16 @@ onBeforeUnmount(() => {
 
 async function handleLogin() {
   errorMessage.value = ''
+  loginSuccessMessage.value = ''
+  const cleanUsername = username.value.trim()
+  if (!cleanUsername || !password.value) {
+    errorMessage.value = 'Enter your username and password.'
+    return
+  }
   isLoading.value = true
   try {
-    await authStore.login(username.value, password.value, selectedAccess.value)
-    router.push({ name: 'dashboard' })
+    await authStore.login(cleanUsername, password.value, selectedAccess.value)
+    router.push({ name: authStore.mustChangePassword ? 'force-password-change' : 'dashboard' })
   } catch (error) {
     if (error.response) {
       const status = error.response.status
@@ -234,18 +285,66 @@ async function handleLogin() {
       if (status === 403) {
         startLockout(username.value)
       } else if (status === 401) {
-        errorMessage.value = 'Incorrect password! Please try again.'
+        errorMessage.value = 'The username or password is incorrect.'
       } else {
-        errorMessage.value =
-          data.detail ||
-          (data.non_field_errors && data.non_field_errors[0]) ||
-          'Invalid username or password.'
+        errorMessage.value = 'The username or password is incorrect.'
       }
     } else {
       errorMessage.value = 'Unable to reach the server. Please try again.'
     }
   } finally {
     isLoading.value = false
+  }
+}
+
+function openPasswordRecovery() {
+  recoveryOpen.value = true
+  recoveryStep.value = 'request'
+  recoveryEmail.value = ''
+  recoveryError.value = ''
+  recoveryMessage.value = ''
+}
+
+function closePasswordRecovery() {
+  recoveryOpen.value = false
+  recoveryEmail.value = ''
+  recoveryOtp.value = ''
+  recoveryPassword.value = ''
+  recoveryPasswordConfirm.value = ''
+  recoveryError.value = ''
+  recoveryMessage.value = ''
+}
+
+async function requestRecoveryCode() {
+  recoveryLoading.value = true
+  recoveryError.value = ''
+  try {
+    const response = await authApi.requestPasswordReset(recoveryEmail.value)
+    recoveryMessage.value = response.data.detail
+    recoveryStep.value = 'confirm'
+  } catch {
+    recoveryError.value = 'We could not process that request. Please try again shortly.'
+  } finally {
+    recoveryLoading.value = false
+  }
+}
+
+async function confirmRecoveryCode() {
+  recoveryLoading.value = true
+  recoveryError.value = ''
+  try {
+    const response = await authApi.confirmPasswordReset(
+      recoveryEmail.value, recoveryOtp.value, recoveryPassword.value, recoveryPasswordConfirm.value,
+    )
+    closePasswordRecovery()
+    errorMessage.value = ''
+    loginSuccessMessage.value = response.data.detail
+    password.value = ''
+  } catch (error) {
+    const data = error.response?.data
+    recoveryError.value = typeof data === 'object' ? Object.values(data).flat().join(' ') : 'The code could not be verified. Try again.'
+  } finally {
+    recoveryLoading.value = false
   }
 }
 </script>

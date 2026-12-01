@@ -33,12 +33,16 @@ class User(AbstractUser):
         blank=True,  # nullable: MDRRMO Officer is municipal-level, not tied to one barangay
     )
     status = models.CharField(max_length=20, choices=UserStatus.choices, default=UserStatus.ACTIVE)
+    must_change_password = models.BooleanField(
+        default=False,
+        help_text='True while the account still uses an administrator-generated temporary password.',
+    )
     assigned_purok = models.CharField(
         max_length=50,
         blank=True,
         null=True,
-        help_text='Purok this user is responsible for. Currently only meaningful for Barangay Healthworkers, '
-                   'whose Vulnerability_Indicators edit access is restricted to households in this purok.',
+        help_text='Purok associated with this account. For Residents this matches their household; '
+                   'for Barangay Healthworkers it identifies their assigned area.',
     )
 
     # Required overrides so this custom user model doesn't clash with
@@ -74,6 +78,21 @@ class UserAddress(models.Model):
 
     def __str__(self):
         return f"{self.street}, {self.barangay} ({self.address_type or 'N/A'})"
+
+
+class PasswordResetCode(models.Model):
+    """A single-use, hashed OTP for password recovery."""
+    reset_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='password_reset_codes')
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'password_reset_codes'
+        indexes = [models.Index(fields=['user', 'used_at', 'expires_at'])]
 
 
 class AuditLog(models.Model):

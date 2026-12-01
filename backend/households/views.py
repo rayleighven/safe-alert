@@ -6,6 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from accounts.models import User
 from core.choices import AuditAction, UserRole
 from core.utils import write_audit_log
 from accounts.permissions import IsBarangaySecretary
@@ -22,17 +23,25 @@ from .serializers import (
 BHW_ALLOWED_FIELDS = {'has_senior_citizen', 'has_pwd', 'has_pregnant_member', 'has_child'}
 
 
-def _verify_resident_household_access(request, household_pk):
+def _verify_nested_household_access(request, household_pk):
     """
     Nested list endpoints (members/, vulnerability/) filter by household_pk
     from the URL directly — DRF never calls has_object_permission() for list
     actions, so without this check a Resident could read another household's
     data just by changing the UUID in the URL. Explicit check closes that gap.
     """
+    household = get_object_or_404(Household, pk=household_pk, is_archived=False)
+
     if request.user.role == UserRole.RESIDENT:
-        household = get_object_or_404(Household, pk=household_pk)
         if household.resident_user_id != request.user.pk:
             raise PermissionDenied('You do not have access to this household.')
+    elif (
+        request.user.role != UserRole.MDRRMO_OFFICER
+        and household.barangay_id != request.user.barangay_id
+    ):
+        # Nested list/create routes do not invoke DRF object permissions, so
+        # enforce the same barangay boundary explicitly for every role.
+        raise PermissionDenied('You do not have access to this household.')
 
 
 class HouseholdViewSet(viewsets.ModelViewSet):
@@ -84,6 +93,8 @@ class HouseholdViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         instance = serializer.save()
+        if 'purok' in serializer.validated_data and instance.resident_user_id:
+            User.objects.filter(user_id=instance.resident_user_id).update(assigned_purok=instance.purok)
         write_audit_log(
             user=self.request.user, action=AuditAction.UPDATE,
             table_affected='households', record_id=instance.household_id, request=self.request,
@@ -108,12 +119,13 @@ class HouseholdMemberViewSet(viewsets.ModelViewSet):
     permission_classes = [HouseholdPermission]
 
     def get_queryset(self):
-        _verify_resident_household_access(self.request, self.kwargs['household_pk'])
+        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
         return HouseholdMember.objects.filter(
             household_id=self.kwargs['household_pk'], is_archived=False
         ).order_by('full_name')
 
     def perform_create(self, serializer):
+        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
         instance = serializer.save(household_id=self.kwargs['household_pk'])
         write_audit_log(
             user=self.request.user, action=AuditAction.CREATE,
@@ -151,7 +163,7 @@ class VulnerabilityIndicatorViewSet(viewsets.ModelViewSet):
     permission_classes = [VulnerabilityIndicatorPermission]
 
     def get_queryset(self):
-        _verify_resident_household_access(self.request, self.kwargs['household_pk'])
+        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
         return VulnerabilityIndicator.objects.filter(
             household_id=self.kwargs['household_pk'], is_archived=False
         ).order_by('-assessed_at')
@@ -168,6 +180,7 @@ class VulnerabilityIndicatorViewSet(viewsets.ModelViewSet):
                 })
 
     def perform_create(self, serializer):
+        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
         # BHW can't reach this method anyway (VulnerabilityIndicatorPermission
         # blocks 'create' for BHW at the permission-class level), but the
         # check stays here too as defense in depth.

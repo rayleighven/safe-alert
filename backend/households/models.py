@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from django.conf import settings
 from django.db import models
 
@@ -72,6 +73,19 @@ class HouseholdMember(TimeStampedModel, ArchivableModel):
 
     def __str__(self):
         return f"{self.full_name} ({self.household.household_number})"
+
+    @staticmethod
+    def age_on(birth_date, on_date=None):
+        """Return age in completed years; works for leap-day birthdays."""
+        on_date = on_date or date.today()
+        return on_date.year - birth_date.year - (
+            (on_date.month, on_date.day) < (birth_date.month, birth_date.day)
+        )
+
+    def save(self, *args, **kwargs):
+        if self.birth_date:
+            self.age = self.age_on(self.birth_date)
+        super().save(*args, **kwargs)
 
 
 class VulnerabilityIndicator(models.Model):

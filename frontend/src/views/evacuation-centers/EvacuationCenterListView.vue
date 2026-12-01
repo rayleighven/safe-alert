@@ -58,7 +58,7 @@
         <div>
           <!-- Optional Image Thumbnail -->
           <div v-if="center.photo || center.photo_url" class="-mx-5 -mt-5 mb-4 overflow-hidden border-b border-slate-100 bg-slate-100">
-            <img :src="center.photo || center.photo_url" :alt="`${center.name} photo`" class="h-40 w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+            <ImageWithFallback :src="center.photo || center.photo_url" :alt="`${center.name} photo`" img-class="h-40 w-full object-cover transition-transform duration-300 group-hover:scale-105" fallback-class="h-40 w-full" />
           </div>
 
           <!-- Header & Status Badge -->
@@ -106,6 +106,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as evacuationCentersApi from '@/services/evacuationCentersApi'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()

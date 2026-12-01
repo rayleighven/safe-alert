@@ -1,8 +1,26 @@
-from django.db.models.signals import post_save
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 from .cart_classifier import classify_household
-from .models import HouseholdMember, VulnerabilityIndicator
+from .models import Household, HouseholdMember, VulnerabilityIndicator
+
+
+def _refresh_household_member_count(household_id):
+    active_count = HouseholdMember.objects.filter(
+        household_id=household_id,
+        is_archived=False,
+    ).count()
+    Household.objects.filter(pk=household_id).update(total_members=active_count)
+
+
+@receiver(post_save, sender=HouseholdMember)
+def update_household_member_count(sender, instance, **kwargs):
+    _refresh_household_member_count(instance.household_id)
+
+
+@receiver(post_delete, sender=HouseholdMember)
+def update_household_member_count_after_delete(sender, instance, **kwargs):
+    _refresh_household_member_count(instance.household_id)
 
 
 @receiver(post_save, sender=VulnerabilityIndicator)

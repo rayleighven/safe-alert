@@ -1,11 +1,12 @@
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from core.choices import AuditAction, UserRole
+from core.choices import AuditAction, EntryStatus, UserRole
 from core.models import Disaster
 from core.utils import write_audit_log
 from accounts.permissions import IsBarangaySecretary
@@ -130,16 +131,63 @@ class EvacuationRecordViewSet(viewsets.ModelViewSet):
             return qs
         return qs.filter(center__barangay=user.barangay)
 
+    def _apply_occupancy_changes(self, deltas):
+        """Lock affected centers and apply check-in/departure deltas atomically."""
+        center_ids = [center_id for center_id, delta in deltas.items() if delta]
+        centers = {
+            center.center_id: center
+            for center in EvacuationCenter.objects.select_for_update()
+            .filter(center_id__in=center_ids)
+            .order_by('center_id')
+        }
+
+        for center_id in center_ids:
+            center = centers[center_id]
+            delta = deltas[center_id]
+            new_occupancy = center.current_occupancy + delta
+            if delta > 0:
+                if center.status != 'Active':
+                    raise ValidationError({'center': 'Households can only check in to an active evacuation center.'})
+                if new_occupancy > center.capacity:
+                    raise ValidationError({'center': 'The evacuation center has reached capacity.'})
+            center.current_occupancy = max(new_occupancy, 0)
+            center.save(update_fields=['current_occupancy', 'updated_at'])
+
     def perform_create(self, serializer):
-        instance = serializer.save()
-        write_audit_log(
-            user=self.request.user, action=AuditAction.CREATE,
-            table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
-        )
+        with transaction.atomic():
+            center = serializer.validated_data['center']
+            entry_status = serializer.validated_data.get('entry_status', EntryStatus.CHECKED_IN)
+            deltas = {center.center_id: 1} if entry_status == EntryStatus.CHECKED_IN else {}
+            self._apply_occupancy_changes(deltas)
+            instance = serializer.save()
+            write_audit_log(
+                user=self.request.user, action=AuditAction.CREATE,
+                table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
+            )
 
     def perform_update(self, serializer):
-        instance = serializer.save()
-        write_audit_log(
-            user=self.request.user, action=AuditAction.UPDATE,
-            table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
-        )
+        with transaction.atomic():
+            current = EvacuationRecord.objects.select_for_update().select_related(
+                'center', 'household', 'disaster',
+            ).get(pk=serializer.instance.pk)
+            serializer.instance = current
+            new_center = serializer.validated_data.get('center', current.center)
+            new_status = serializer.validated_data.get('entry_status', current.entry_status)
+            deltas = {}
+            if current.entry_status == EntryStatus.CHECKED_IN:
+                deltas[current.center_id] = deltas.get(current.center_id, 0) - 1
+            if new_status == EntryStatus.CHECKED_IN:
+                deltas[new_center.center_id] = deltas.get(new_center.center_id, 0) + 1
+            self._apply_occupancy_changes(deltas)
+            instance = serializer.save()
+            write_audit_log(
+                user=self.request.user, action=AuditAction.UPDATE,
+                table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
+            )
+
+    def destroy(self, request, *args, **kwargs):
+        with transaction.atomic():
+            instance = EvacuationRecord.objects.select_for_update().get(pk=self.get_object().pk)
+            if instance.entry_status == EntryStatus.CHECKED_IN:
+                self._apply_occupancy_changes({instance.center_id: -1})
+            return super().destroy(request, *args, **kwargs)

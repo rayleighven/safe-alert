@@ -5,6 +5,15 @@
     <main v-if="!isLoading && center" class="p-6 max-w-3xl mx-auto">
       <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div>
+          <router-link
+            :to="{ name: 'evacuation-centers' }"
+            class="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="m14.25 18.75-6.75-6.75 6.75-6.75" />
+            </svg>
+            <span>Back to evacuation centers</span>
+          </router-link>
           <h1 class="text-2xl font-bold text-slate-800">{{ center.name }}</h1>
           <p class="text-slate-500">{{ center.address }}</p>
         </div>
@@ -30,7 +39,7 @@
       </div>
 
       <div v-if="center.photo || center.photo_url" class="mb-6 overflow-hidden rounded-xl bg-white shadow-sm">
-        <img :src="center.photo || center.photo_url" :alt="`${center.name} photo`" class="h-56 w-full object-cover" />
+        <ImageWithFallback :src="center.photo || center.photo_url" :alt="`${center.name} photo`" img-class="h-56 w-full object-cover" fallback-class="h-56 w-full" />
       </div>
 
       <div class="bg-white rounded-xl shadow-sm p-6 mb-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
@@ -46,7 +55,7 @@
         <form @submit.prevent="handleKagawadUpdate" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label class="block text-sm font-medium text-slate-700 mb-1">Capacity</label>
-            <input v-model.number="quickForm.capacity" type="number" min="0" required class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <input v-model.number="quickForm.capacity" type="number" min="1" required class="w-full rounded-lg border border-slate-300 px-3 py-2" />
           </div>
           <div>
             <label class="block text-sm font-medium text-slate-700 mb-1">Current Occupancy</label>
@@ -73,8 +82,8 @@
         </form>
       </div>
 
-      <!-- Evacuation Records -->
-      <div class="bg-white rounded-xl shadow-sm p-6">
+      <!-- Evacuation records are restricted operational data, not resident center information. -->
+      <div v-if="!isResident" class="bg-white rounded-xl shadow-sm p-6">
         <div class="flex items-center justify-between mb-4">
           <h2 class="text-lg font-semibold text-slate-800">Evacuation Records</h2>
           <button v-if="canLogRecords" @click="showRecordForm = !showRecordForm" class="text-sm text-blue-600 hover:text-blue-700">
@@ -141,6 +150,7 @@
     </main>
 
     <main v-else-if="isLoading" class="p-6 text-slate-500">Loading evacuation center...</main>
+    <main v-else-if="loadError" class="p-6 max-w-3xl mx-auto text-sm text-red-700" role="alert">{{ loadError }}</main>
   </div>
 </template>
 
@@ -150,6 +160,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
 import * as evacuationCentersApi from '@/services/evacuationCentersApi'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import * as householdsApi from '@/services/householdsApi'
 
 const route = useRoute()
@@ -158,6 +169,7 @@ const authStore = useAuthStore()
 
 const center = ref(null)
 const isLoading = ref(true)
+const loadError = ref('')
 const allRecords = ref([])
 const disasters = ref([])
 const households = ref([])
@@ -170,6 +182,7 @@ const quickUpdateSuccess = ref(false)
 const role = computed(() => authStore.user?.role)
 const isSecretary = computed(() => role.value === 'Barangay Secretary')
 const isKagawad = computed(() => role.value === 'Barangay Kagawad/Tanod')
+const isResident = computed(() => role.value === 'Resident')
 const canLogRecords = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod'].includes(role.value))
 
 const quickForm = reactive({ capacity: 0, current_occupancy: 0, status: 'Active' })
@@ -207,22 +220,33 @@ function disasterLabel(disasterId) {
 
 async function loadCenter() {
   isLoading.value = true
-  const [centerRes, recordsRes, disastersRes, householdsRes] = await Promise.all([
-    evacuationCentersApi.getCenter(route.params.id),
-    evacuationCentersApi.listEvacuationRecords(),
-    evacuationCentersApi.listDisasters(),
-    householdsApi.listHouseholds(),
-  ])
-  center.value = centerRes.data
-  allRecords.value = recordsRes.data
-  disasters.value = disastersRes.data
-  households.value = householdsRes.data
-  Object.assign(quickForm, {
-    capacity: center.value.capacity,
-    current_occupancy: center.value.current_occupancy,
-    status: center.value.status,
-  })
-  isLoading.value = false
+  loadError.value = ''
+  try {
+    const centerRes = await evacuationCentersApi.getCenter(route.params.id)
+    center.value = centerRes.data
+
+    if (!isResident.value) {
+      const [recordsRes, disastersRes, householdsRes] = await Promise.all([
+        evacuationCentersApi.listEvacuationRecords(),
+        evacuationCentersApi.listDisasters(),
+        householdsApi.listHouseholds(),
+      ])
+      allRecords.value = recordsRes.data
+      disasters.value = disastersRes.data
+      households.value = householdsRes.data
+    }
+
+    Object.assign(quickForm, {
+      capacity: center.value.capacity,
+      current_occupancy: center.value.current_occupancy,
+      status: center.value.status,
+    })
+  } catch {
+    center.value = null
+    loadError.value = 'Evacuation center information could not be loaded. Please try again.'
+  } finally {
+    isLoading.value = false
+  }
 }
 
 onMounted(loadCenter)

@@ -95,7 +95,9 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+# Can be mounted to a persistent volume in hosted deployments; file names in
+# the database remain stable across restarts and API instances.
+MEDIA_ROOT = Path(config('DJANGO_MEDIA_ROOT', default=str(BASE_DIR / 'media'))).resolve()
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
@@ -144,7 +146,9 @@ AUTHENTICATION_BACKENDS = [
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # Blocks calls from accounts still using an administrator-generated
+        # temporary password, except the endpoints needed to replace it.
+        'accounts.authentication.PendingPasswordChangeJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -159,6 +163,8 @@ REST_FRAMEWORK = {
         # django-axes is the stricter credential-stuffing defence; this is an
         # additional per-IP burst limit that also protects the login endpoint.
         'login': '10/minute',
+        'password_reset_request': '5/hour',
+        'password_reset_confirm': '10/hour',
     },
 }
 
@@ -188,6 +194,22 @@ AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
 
 # Do not leak passwords, access tokens, or API keys in Django error emails.
 DEFAULT_EXCEPTION_REPORTER_FILTER = 'django.views.debug.SafeExceptionReporterFilter'
+
+# Email (SMTP). Django's built-in email backend sends through SMTP; a separate
+# Python package is not needed. Credentials belong in .env / a secret store.
+EMAIL_DRY_RUN = config('EMAIL_DRY_RUN', default=True, cast=bool)
+EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.smtp.EmailBackend')
+EMAIL_HOST = config('EMAIL_HOST', default='')
+EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=False, cast=bool)
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='SAFE-ALERT <no-reply@localhost>')
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+PASSWORD_RESET_OTP_TTL_MINUTES = config('PASSWORD_RESET_OTP_TTL_MINUTES', default=10, cast=int)
+PASSWORD_RESET_OTP_MAX_ATTEMPTS = config('PASSWORD_RESET_OTP_MAX_ATTEMPTS', default=5, cast=int)
 
 # SMS gateway (Semaphore — semaphore.co). SMS_DRY_RUN defaults to True so the
 # app is safe to run with no credentials at all — nothing gets sent, nothing

@@ -89,6 +89,7 @@ DB_PORT=5432
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 CSRF_TRUSTED_ORIGINS=http://localhost:5173
 SMS_DRY_RUN=True
+EMAIL_DRY_RUN=True
 "@ | Set-Content -Encoding ascii .env
 
 python manage.py migrate
@@ -192,6 +193,7 @@ DB_PORT=5432
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 CSRF_TRUSTED_ORIGINS=http://localhost:5173
 SMS_DRY_RUN=True
+EMAIL_DRY_RUN=True
 EOF
 python manage.py migrate
 python manage.py runserver
@@ -238,5 +240,20 @@ Start PostgreSQL first. Then use one terminal for the backend (`cd backend`, act
 
 - Uploaded media is stored in `backend/media/`; the local development server serves it when debug mode is enabled.
 - The SMS gateway is in dry-run mode by default. Do not set `SMS_DRY_RUN=False` unless an authorized Semaphore API key is configured and real SMS sending is intended.
+- Email uses Django's built-in SMTP backend; no additional Python package is required. It is in dry-run mode by default. To enable it, add the following values to `backend/.env` and set `EMAIL_DRY_RUN=False` only after testing with a controlled mailbox:
+
+  ```env
+  # Gmail SMTP (use a dedicated SAFE-ALERT Google account where possible)
+  EMAIL_HOST=smtp.gmail.com
+  EMAIL_PORT=587
+  EMAIL_HOST_USER=safealert.youraccount@gmail.com
+  EMAIL_HOST_PASSWORD=your-16-character-google-app-password
+  EMAIL_USE_TLS=True
+  EMAIL_USE_SSL=False
+  DEFAULT_FROM_EMAIL=SAFE-ALERT <safealert.youraccount@gmail.com>
+  EMAIL_DRY_RUN=False
+  ```
+
+  Enable 2-Step Verification on the sender Google account first, then create a Google App Password for SAFE-ALERT. Do not use the account's regular password. Application code can send a notification via `core.email_service.send_email(...)`. SMTP passwords belong only in `.env` or the deployment secret store; never commit them.
 - These runserver settings are for local development, not production hosting. Do not expose Django's development server to the public internet.
 - If the frontend cannot reach the API, confirm both servers are running and that `VITE_API_BASE_URL`, `CORS_ALLOWED_ORIGINS`, and `CSRF_TRUSTED_ORIGINS` match the local addresses above.

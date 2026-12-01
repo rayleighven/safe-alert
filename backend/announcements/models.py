@@ -64,6 +64,8 @@ class SMSNotification(TimeStampedModel, ArchivableModel):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='sms_notifications_initiated',
+        null=True,
+        blank=True,
         help_text='The BDRRMC Chairperson who authorized this broadcast.',
     )
     sent_at = models.DateTimeField(null=True, blank=True)

@@ -10,10 +10,17 @@
         <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Barangay Accounts</h1>
         <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">Authorized system personnel and resident accounts registered under {{ barangayName }}.</p>
       </div>
-      <div class="flex w-full flex-wrap gap-3 sm:w-auto sm:flex-nowrap">
+      <div class="flex w-full flex-wrap gap-3 sm:w-auto lg:flex-nowrap">
         <label class="relative block min-w-0 flex-1 sm:w-72">
           <span class="sr-only">Search accounts</span>
-          <input v-model="search" type="search" placeholder="Search name or username..." class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+          <input v-model="search" type="search" placeholder="Search name, username, or purok..." class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+        </label>
+        <label class="block min-w-36 sm:w-40">
+          <span class="sr-only">Filter accounts by purok</span>
+          <select v-model="purokFilter" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+            <option value="">All puroks</option>
+            <option v-for="purok in availablePuroks" :key="purok" :value="purok">{{ purok }}</option>
+          </select>
         </label>
         <button type="button" class="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50" @click="showResidentCreateForm = !showResidentCreateForm">
           {{ showResidentCreateForm ? 'Close resident form' : 'Add resident account' }}
@@ -33,12 +40,9 @@
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">Username</label>
-          <input v-model.trim="newAccount.username" required autocomplete="off" class="form-input" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">Temporary password</label>
-          <input v-model="newAccount.password" type="password" required autocomplete="new-password" class="form-input" />
+          <label class="mb-1 block text-sm font-medium text-slate-700">Username <span class="font-normal text-slate-400">(suggested, editable)</span></label>
+          <input v-model.trim="newAccount.username" autocomplete="off" placeholder="e.g. rdelacruz" class="form-input" @input="usernameManuallyEdited = true" />
+          <p class="mt-1 text-xs text-slate-500">Suggested from the name. Leave it blank to let the system generate one.</p>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-slate-700">First name</label>
@@ -49,8 +53,8 @@
           <input v-model.trim="newAccount.last_name" class="form-input" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">Email</label>
-          <input v-model.trim="newAccount.email" type="email" class="form-input" />
+          <label class="mb-1 block text-sm font-medium text-slate-700">Email <span class="font-normal text-slate-400">(required)</span></label>
+          <input v-model.trim="newAccount.email" type="email" required class="form-input" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-slate-700">Role</label>
@@ -69,6 +73,19 @@
             <option>Inactive</option>
           </select>
         </div>
+        <fieldset class="sm:col-span-2">
+          <legend class="mb-2 text-sm font-medium text-slate-700">Deliver generated credentials</legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="credential-option" :class="newAccount.credential_delivery === 'email' ? 'credential-option-selected' : ''">
+              <input v-model="newAccount.credential_delivery" type="radio" value="email" class="mt-0.5" />
+              <span><strong>Email credentials</strong><small>Send the username and generated password to the account email.</small></span>
+            </label>
+            <label class="credential-option" :class="newAccount.credential_delivery === 'screen' ? 'credential-option-selected' : ''">
+              <input v-model="newAccount.credential_delivery" type="radio" value="screen" class="mt-0.5" />
+              <span><strong>Show once on screen</strong><small>Display the generated password once after account creation.</small></span>
+            </label>
+          </div>
+        </fieldset>
       </div>
       <p v-if="createError" class="mt-4 text-sm text-red-600">{{ createError }}</p>
       <div class="mt-5 flex gap-3">
@@ -96,12 +113,11 @@
           <p v-if="availableHouseholds.length === 0" class="mt-1 text-xs text-slate-500">Every household already has a resident account, or no households have been registered.</p>
         </div>
         <div>
-          <label for="resident-username" class="mb-1 block text-sm font-medium text-slate-700">Username</label>
-          <input id="resident-username" v-model.trim="newResident.username" required autocomplete="off" class="form-input" />
-        </div>
-        <div>
-          <label for="resident-password" class="mb-1 block text-sm font-medium text-slate-700">Temporary password</label>
-          <input id="resident-password" v-model="newResident.password" type="password" required autocomplete="new-password" class="form-input" />
+          <span class="mb-1 block text-sm font-medium text-slate-700">Username</span>
+          <p class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-700">
+            {{ residentUsername || 'Select a household' }}
+          </p>
+          <p class="mt-1 text-xs text-slate-500">Generated from the household number — no typing, no collisions, and easy to look up later.</p>
         </div>
         <div>
           <label for="resident-first-name" class="mb-1 block text-sm font-medium text-slate-700">First name</label>
@@ -112,9 +128,22 @@
           <input id="resident-last-name" v-model.trim="newResident.last_name" class="form-input" />
         </div>
         <div class="sm:col-span-2">
-          <label for="resident-email" class="mb-1 block text-sm font-medium text-slate-700">Email <span class="font-normal text-slate-400">(optional)</span></label>
-          <input id="resident-email" v-model.trim="newResident.email" type="email" class="form-input" />
+          <label for="resident-email" class="mb-1 block text-sm font-medium text-slate-700">Email <span class="font-normal text-slate-400">(required)</span></label>
+          <input id="resident-email" v-model.trim="newResident.email" type="email" required class="form-input" />
         </div>
+        <fieldset class="sm:col-span-2">
+          <legend class="mb-2 text-sm font-medium text-slate-700">Deliver generated credentials</legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="credential-option" :class="newResident.credential_delivery === 'email' ? 'credential-option-selected' : ''">
+              <input v-model="newResident.credential_delivery" type="radio" value="email" class="mt-0.5" />
+              <span><strong>Email credentials</strong><small>Send credentials to the resident’s email address.</small></span>
+            </label>
+            <label class="credential-option" :class="newResident.credential_delivery === 'screen' ? 'credential-option-selected' : ''">
+              <input v-model="newResident.credential_delivery" type="radio" value="screen" class="mt-0.5" />
+              <span><strong>Show once on screen</strong><small>Display the generated password once after creation.</small></span>
+            </label>
+          </div>
+        </fieldset>
       </div>
       <p v-if="residentCreateError" class="mt-4 text-sm text-red-600" role="alert">{{ residentCreateError }}</p>
       <div class="mt-5 flex gap-3">
@@ -139,7 +168,8 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="account in filteredAccounts" :key="account.user_id" class="hover:bg-slate-50">
+            <template v-for="account in filteredAccounts" :key="account.user_id">
+            <tr class="hover:bg-slate-50">
               <td class="px-5 py-4">
                 <div class="flex items-center gap-3">
                   <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-xs font-bold text-blue-700">
@@ -147,7 +177,18 @@
                     <span v-else>{{ initials(account) }}</span>
                   </div>
                   <div>
-                    <p class="font-semibold text-slate-800">{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</p>
+                    <button
+                      v-if="account.role === 'Resident' && account.resident_household_id"
+                      type="button"
+                      class="inline-flex min-h-11 flex-col items-start justify-center rounded-sm text-left font-semibold text-slate-800 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-700"
+                      :aria-expanded="expandedHouseholdUserId === account.user_id"
+                      :aria-label="`${expandedHouseholdUserId === account.user_id ? 'Hide' : 'View'} household members for ${account.username}`"
+                      @click="toggleHouseholdMembers(account)"
+                    >
+                      <span>{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</span>
+                      <span class="mt-0.5 block text-xs font-medium text-blue-700">{{ expandedHouseholdUserId === account.user_id ? 'Hide household members' : 'View household members' }}</span>
+                    </button>
+                    <p v-else class="font-semibold text-slate-800">{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</p>
                     <p class="text-xs text-slate-500">@{{ account.username }}<a v-if="account.email" :href="`mailto:${account.email}`" class="hover:text-blue-700">{{ account.email }}</a></p>
                   </div>
                 </div>
@@ -169,6 +210,23 @@
                 </select>
               </td>
             </tr>
+            <tr v-if="expandedHouseholdUserId === account.user_id" class="bg-slate-50/80">
+              <td colspan="4" class="px-5 py-4">
+                <p v-if="loadingHouseholdUserId === account.user_id" class="text-sm text-slate-600" role="status">Loading household members…</p>
+                <div v-else-if="householdMemberErrors[account.user_id]" class="flex flex-wrap items-center gap-3 text-sm text-amber-900" role="status">
+                  <span>{{ householdMemberErrors[account.user_id] }}</span>
+                  <button type="button" class="min-h-10 rounded-md px-2 font-semibold underline underline-offset-2" @click="loadHouseholdMembers(account)">Try again</button>
+                </div>
+                <ul v-else-if="householdMembersByUser[account.user_id]?.length" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  <li v-for="member in householdMembersByUser[account.user_id]" :key="member.member_id" class="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <span class="block text-sm font-semibold text-slate-800">{{ member.full_name }}</span>
+                    <span class="mt-0.5 block text-xs text-slate-600">{{ member.relationship || 'Household member' }}<span v-if="member.age !== null && member.age !== undefined"> · {{ member.age }} years old</span></span>
+                  </li>
+                </ul>
+                <p v-else class="text-sm text-slate-600">No household members are recorded for this account.</p>
+              </td>
+            </tr>
+            </template>
             <tr v-if="filteredAccounts.length === 0">
               <td colspan="4" class="px-5 py-10 text-center text-slate-500">No matching accounts found.</td>
             </tr>
@@ -176,18 +234,36 @@
         </table>
       </div>
     </div>
+    <div v-if="credentialNotice" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" @click.self="closeCredentialNotice" @keydown.escape="closeCredentialNotice">
+      <section class="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="credentials-dialog-title">
+        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100" aria-hidden="true">✓</div>
+        <h2 id="credentials-dialog-title" class="mt-4 text-lg font-bold text-slate-900">Account created</h2>
+        <p class="mt-2 text-sm leading-6 text-slate-600">Record these credentials now. For security, this generated password will not be shown again. The user will be asked to choose their own password at first sign-in.</p>
+        <dl class="mt-5 overflow-hidden rounded-xl border border-slate-200 text-sm">
+          <div class="border-b border-slate-200 bg-slate-50 px-4 py-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</dt><dd class="mt-1 font-mono font-semibold text-slate-900">{{ credentialNotice.username }}</dd></div>
+          <div class="px-4 py-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Generated password</dt><dd class="mt-1 break-all font-mono font-semibold text-slate-900">{{ credentialNotice.password }}</dd></div>
+        </dl>
+        <p v-if="copyMessage" class="mt-3 text-sm font-medium text-emerald-700" role="status">{{ copyMessage }}</p>
+        <div class="mt-6 flex flex-wrap justify-end gap-3">
+          <button type="button" class="min-h-11 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300" @click="copyCredentials">Copy credentials</button>
+          <button type="button" class="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-300" @click="closeCredentialNotice">I have recorded it</button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import * as authApi from '@/services/authApi'
 import * as householdsApi from '@/services/householdsApi'
+import { residentUsernamePreview, suggestStaffUsername } from '@/services/username'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
 const accounts = ref([])
 const search = ref('')
+const purokFilter = ref('')
 const isLoading = ref(true)
 const errorMessage = ref('')
 const showCreateForm = ref(false)
@@ -198,19 +274,35 @@ const isCreatingResident = ref(false)
 const residentCreateError = ref('')
 const savingStatusId = ref(null)
 const households = ref([])
+const expandedHouseholdUserId = ref(null)
+const loadingHouseholdUserId = ref(null)
+const householdMembersByUser = ref({})
+const householdMemberErrors = ref({})
+const credentialNotice = ref(null)
+const copyMessage = ref('')
 const barangayName = computed(() => authStore.user?.barangay_name || 'your barangay')
 const staffRoles = ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'Barangay Healthworker']
 const newAccount = reactive({
-  username: '', password: '', first_name: '', last_name: '', email: '',
+  username: '', first_name: '', last_name: '', email: '', credential_delivery: 'email',
   role: 'Barangay Kagawad/Tanod', assigned_purok: '', status: 'Active',
 })
-const newResident = reactive({ household_id: '', username: '', password: '', first_name: '', last_name: '', email: '' })
+const newResident = reactive({ household_id: '', first_name: '', last_name: '', email: '', credential_delivery: 'email' })
+const usernameManuallyEdited = ref(false)
+const selectedHousehold = computed(() => households.value.find((household) => household.household_id === newResident.household_id) || null)
+const residentUsername = computed(() => (
+  selectedHousehold.value ? residentUsernamePreview(selectedHousehold.value.household_number) : ''
+))
 const availableHouseholds = computed(() => households.value.filter((household) => !household.has_resident_account))
+const availablePuroks = computed(() => [...new Set(accounts.value.map((account) => account.assigned_purok).filter(Boolean))]
+  .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })))
 const filteredAccounts = computed(() => {
   const term = search.value.trim().toLowerCase()
-  if (!term) return accounts.value
-  return accounts.value.filter((account) => [account.username, account.first_name, account.last_name, account.email, account.role]
-    .some((value) => value?.toLowerCase().includes(term)))
+  return accounts.value.filter((account) => {
+    const matchesSearch = !term || [account.username, account.first_name, account.last_name, account.email, account.role, account.assigned_purok]
+      .some((value) => value?.toLowerCase().includes(term))
+    const matchesPurok = !purokFilter.value || account.assigned_purok === purokFilter.value
+    return matchesSearch && matchesPurok
+  })
 })
 
 onMounted(async () => {
@@ -226,6 +318,16 @@ onMounted(async () => {
   }
 })
 
+// Keep the staff username in step with the name until the Secretary edits it.
+watch(
+  () => [newAccount.first_name, newAccount.last_name],
+  () => {
+    if (!usernameManuallyEdited.value) {
+      newAccount.username = suggestStaffUsername(newAccount.first_name, newAccount.last_name)
+    }
+  },
+)
+
 function initials(account) {
   return `${account.first_name?.[0] || ''}${account.last_name?.[0] || ''}`.toUpperCase() || account.username.slice(0, 2).toUpperCase()
 }
@@ -239,9 +341,13 @@ async function handleCreateAccount() {
   createError.value = ''
   try {
     const response = await authApi.createBarangayAccount({ ...newAccount })
-    accounts.value.push(response.data)
+    showCredentialNotice(response.data)
+    const account = { ...response.data }
+    delete account.temporary_password
+    accounts.value.push(account)
+    usernameManuallyEdited.value = false
     Object.assign(newAccount, {
-      username: '', password: '', first_name: '', last_name: '', email: '',
+      username: '', first_name: '', last_name: '', email: '', credential_delivery: 'email',
       role: 'Barangay Kagawad/Tanod', assigned_purok: '', status: 'Active',
     })
     showCreateForm.value = false
@@ -258,17 +364,71 @@ async function handleCreateResidentAccount() {
   residentCreateError.value = ''
   try {
     const response = await authApi.createResidentAccount({ ...newResident })
-    accounts.value.push(response.data)
+    showCredentialNotice(response.data)
+    const account = { ...response.data }
+    delete account.temporary_password
+    accounts.value.push(account)
     households.value = households.value.map((household) => household.household_id === newResident.household_id
       ? { ...household, has_resident_account: true }
       : household)
-    Object.assign(newResident, { household_id: '', username: '', password: '', first_name: '', last_name: '', email: '' })
+    Object.assign(newResident, { household_id: '', first_name: '', last_name: '', email: '', credential_delivery: 'email' })
     showResidentCreateForm.value = false
   } catch (error) {
     const data = error.response?.data
     residentCreateError.value = data && typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Unable to create the resident account.'
   } finally {
     isCreatingResident.value = false
+  }
+}
+
+function showCredentialNotice(account) {
+  if (!account.temporary_password) return
+  credentialNotice.value = { username: account.username, password: account.temporary_password }
+  copyMessage.value = ''
+}
+
+async function copyCredentials() {
+  const credentials = `Username: ${credentialNotice.value.username}\nPassword: ${credentialNotice.value.password}`
+  try {
+    await navigator.clipboard.writeText(credentials)
+    copyMessage.value = 'Credentials copied. Store them securely.'
+  } catch {
+    copyMessage.value = 'Copy is unavailable. Select and copy the credentials above.'
+  }
+}
+
+function closeCredentialNotice() {
+  credentialNotice.value = null
+  copyMessage.value = ''
+}
+
+async function toggleHouseholdMembers(account) {
+  if (expandedHouseholdUserId.value === account.user_id) {
+    expandedHouseholdUserId.value = null
+    return
+  }
+  expandedHouseholdUserId.value = account.user_id
+  if (!householdMembersByUser.value[account.user_id]) {
+    await loadHouseholdMembers(account)
+  }
+}
+
+async function loadHouseholdMembers(account) {
+  loadingHouseholdUserId.value = account.user_id
+  householdMemberErrors.value = { ...householdMemberErrors.value, [account.user_id]: '' }
+  try {
+    const response = await householdsApi.getHousehold(account.resident_household_id)
+    householdMembersByUser.value = {
+      ...householdMembersByUser.value,
+      [account.user_id]: (response.data.members || []).filter((member) => !member.is_archived),
+    }
+  } catch {
+    householdMemberErrors.value = {
+      ...householdMemberErrors.value,
+      [account.user_id]: 'Household members could not be loaded.',
+    }
+  } finally {
+    loadingHouseholdUserId.value = null
   }
 }
 
@@ -291,5 +451,21 @@ async function handleStatusChange(account, event) {
 <style scoped>
 .form-input {
   @apply w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100;
+}
+
+.credential-option {
+  @apply flex min-h-20 cursor-pointer gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/40;
+}
+
+.credential-option-selected {
+  @apply border-blue-500 bg-blue-50 ring-1 ring-blue-200;
+}
+
+.credential-option strong, .credential-option small {
+  @apply block;
+}
+
+.credential-option small {
+  @apply mt-1 leading-5 text-slate-500;
 }
 </style>

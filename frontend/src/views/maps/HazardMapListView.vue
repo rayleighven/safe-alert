@@ -12,7 +12,7 @@
         <div>
           <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Hazard Exposure Maps</h1>
           <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
-            Official hazard maps for Baclayon barangays, sourced from Project NOAH and national hazard monitoring agencies.
+            Browse official hazard sources and clearly labeled synthetic maps for interface testing.
           </p>
         </div>
         <router-link
@@ -42,7 +42,7 @@
         </svg>
       </div>
       <h3 class="mt-4 text-sm font-bold text-slate-800">No hazard maps cataloged</h3>
-      <p class="mt-1 text-xs text-slate-500">Official hazard map resources will appear here once registered.</p>
+      <p class="mt-1 text-xs text-slate-500">Official and synthetic hazard map references will appear here once registered.</p>
     </div>
 
     <!-- Grouped Maps by Hazard Type -->

@@ -180,7 +180,7 @@
         </div>
 
         <!-- Chairperson Authorization Panel (Pending only) -->
-        <div v-if="isChairperson && n.status === 'Pending'" class="mt-4 border-t border-slate-100 pt-4">
+        <div v-if="isChairperson && n.status === 'Pending' && !n.initiated_by" class="mt-4 border-t border-slate-100 pt-4">
           <div v-if="n.recipient_type === 'Custom'" class="mb-3">
             <label :for="`custom-select-${n.sms_id}`" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
               Select Recipient Households
@@ -209,8 +209,11 @@
           </button>
         </div>
 
-        <p v-if="!isChairperson && n.status === 'Pending'" class="mt-3 text-xs font-medium text-amber-700">
+        <p v-if="!isChairperson && n.status === 'Pending' && !n.initiated_by" class="mt-3 text-xs font-medium text-amber-700">
           Awaiting authorization by the BDRRMC Chairperson before broadcast.
+        </p>
+        <p v-if="isChairperson && n.status === 'Pending' && n.initiated_by" class="mt-3 text-xs font-medium text-amber-700">
+          Authorization was recorded; recipient delivery remains pending. Review delivery logs before taking further action.
         </p>
 
         <!-- Delivery Log Drawer/Accordion -->

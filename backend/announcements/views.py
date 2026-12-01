@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -37,6 +38,23 @@ RECIPIENT_TYPE_TO_PRIORITY = {
 }
 
 
+def _broadcast_status(total, sent, failed):
+    """Keep a broadcast pending while the gateway still has unresolved recipients."""
+    if total == 0:
+        return SMSStatus.FAILED
+
+    pending = max(total - sent - failed, 0)
+    if pending == total:
+        return SMSStatus.PENDING
+    if sent == total:
+        return SMSStatus.SENT
+    if sent > 0:
+        return SMSStatus.PARTIALLY_SENT
+    if failed == total:
+        return SMSStatus.FAILED
+    return SMSStatus.PARTIALLY_SENT
+
+
 class AnnouncementViewSet(viewsets.ModelViewSet):
     serializer_class = AnnouncementSerializer
     permission_classes = [AnnouncementPermission]
@@ -66,7 +84,11 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         if user.role != UserRole.MDRRMO_OFFICER:
             qs = qs.filter(barangay=user.barangay)
         if user.role == UserRole.RESIDENT:
-            qs = qs.filter(is_public=True)
+            now = timezone.now()
+            qs = qs.filter(is_public=True).filter(
+                Q(published_at__isnull=True) | Q(published_at__lte=now),
+                Q(expires_at__isnull=True) | Q(expires_at__gt=now),
+            )
         return qs
 
     def _resolve_announcement_barangay(self, serializer):
@@ -170,12 +192,17 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
     def authorize(self, request, pk=None):
         sms_notification = self.get_object()
 
-        if sms_notification.status != SMSStatus.PENDING:
+        if sms_notification.status != SMSStatus.PENDING or sms_notification.initiated_by_id:
             raise ValidationError('This broadcast has already been authorized.')
 
         serializer = AuthorizeSMSSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         household_ids = serializer.validated_data.get('household_ids')
+
+        # Persist the one-time authorization marker before calling the external
+        # gateway, so a partial failure cannot cause duplicate sends on retry.
+        sms_notification.initiated_by = request.user
+        sms_notification.save(update_fields=['initiated_by', 'updated_at'])
 
         recipients = list(self._resolve_recipients(sms_notification, household_ids))
 
@@ -201,20 +228,12 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
                 failed_count += 1
 
         total = len(recipients)
-        if total == 0:
-            final_status = SMSStatus.FAILED
-        elif failed_count == 0:
-            final_status = SMSStatus.SENT
-        elif sent_count == 0:
-            final_status = SMSStatus.FAILED
-        else:
-            final_status = SMSStatus.PARTIALLY_SENT
+        final_status = _broadcast_status(total, sent_count, failed_count)
 
         sms_notification.total_recipients = total
         sms_notification.sent_count = sent_count
         sms_notification.failed_count = failed_count
         sms_notification.status = final_status
-        sms_notification.initiated_by = request.user
         sms_notification.sent_at = timezone.now()
         sms_notification.save()
 

@@ -10,13 +10,13 @@
         </div>
         <div class="flex items-center gap-3">
           <span
-            v-if="household.evacuation_priority"
+            v-if="!isResident && household.evacuation_priority"
             :class="priorityBadgeClass(household.evacuation_priority)"
             class="px-3 py-1 rounded-full text-sm font-medium"
           >
-            {{ household.evacuation_priority }} Priority ({{ household.priority_score }}%)
+            {{ household.evacuation_priority }} Priority<span v-if="!isResident"> ({{ household.priority_score }}%)</span>
           </span>
-          <span v-else class="text-slate-400 text-sm">Not yet assessed</span>
+          <span v-else-if="!isResident" class="text-slate-400 text-sm">Not yet assessed</span>
           <router-link
             v-if="isSecretary"
             :to="{ name: 'household-edit', params: { id: household.household_id } }"
@@ -73,11 +73,20 @@
           </button>
 
           <form v-else @submit.prevent="handleCreateResident" class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-slate-50 rounded-lg">
-            <input v-model="residentForm.username" type="text" placeholder="Username" required class="rounded-lg border border-slate-300 px-3 py-2" />
-            <input v-model="residentForm.email" type="email" placeholder="Email (optional)" class="rounded-lg border border-slate-300 px-3 py-2" />
+            <input v-model="residentForm.email" type="email" placeholder="Email" required class="rounded-lg border border-slate-300 px-3 py-2" />
             <input v-model="residentForm.first_name" type="text" placeholder="First Name" class="rounded-lg border border-slate-300 px-3 py-2" />
             <input v-model="residentForm.last_name" type="text" placeholder="Last Name" class="rounded-lg border border-slate-300 px-3 py-2" />
-            <input v-model="residentForm.password" type="password" placeholder="Password" required class="col-span-2 rounded-lg border border-slate-300 px-3 py-2" />
+            <label class="col-span-2 text-sm text-slate-600">
+              <span class="mb-1 block font-medium text-slate-700">Deliver the generated credentials</span>
+              <select v-model="residentForm.credential_delivery" class="w-full rounded-lg border border-slate-300 px-3 py-2">
+                <option value="email">Email them to the resident</option>
+                <option value="screen">Show the password once on this screen</option>
+              </select>
+            </label>
+            <p class="col-span-2 text-xs text-slate-500">
+              The username is generated from this household's number ({{ household.household_number }}).
+              The resident will choose their own password the first time they sign in.
+            </p>
 
             <p v-if="residentFormError" class="col-span-2 text-sm text-red-600">{{ residentFormError }}</p>
 
@@ -108,8 +117,8 @@
           class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 p-4 bg-slate-50 rounded-lg"
         >
           <input v-model="memberForm.full_name" type="text" placeholder="Full Name" required class="rounded-lg border border-slate-300 px-3 py-2" />
-          <input v-model="memberForm.birth_date" type="date" @change="handleBirthDateChange" class="rounded-lg border border-slate-300 px-3 py-2" />
-          <input v-model.number="memberForm.age" type="number" min="0" placeholder="Age" required class="rounded-lg border border-slate-300 px-3 py-2" />
+          <input v-model="memberForm.birth_date" type="date" required @change="handleBirthDateChange" class="rounded-lg border border-slate-300 px-3 py-2" />
+          <input :value="memberForm.age ?? ''" type="number" readonly placeholder="Age" class="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-slate-500" />
           <select v-model="memberForm.sex" required class="rounded-lg border border-slate-300 px-3 py-2">
             <option value="" disabled>Sex</option>
             <option value="Male">Male</option>
@@ -329,6 +338,28 @@
     </main>
 
     <main v-else-if="isLoading" class="p-6 text-slate-500">Loading household...</main>
+
+    <div v-if="residentCredentials" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+      <section class="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="resident-credentials-title">
+        <h2 id="resident-credentials-title" class="text-lg font-bold text-slate-900">Resident account created</h2>
+        <p class="mt-2 text-sm leading-6 text-slate-600">Record these credentials now. The generated password will not be shown again, and the resident will be asked to choose a new one at first sign-in.</p>
+        <dl class="mt-4 overflow-hidden rounded-xl border border-slate-200 text-sm">
+          <div class="border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</dt>
+            <dd class="mt-1 font-mono font-semibold text-slate-900">{{ residentCredentials.username }}</dd>
+          </div>
+          <div class="px-4 py-3">
+            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Generated password</dt>
+            <dd class="mt-1 break-all font-mono font-semibold text-slate-900">{{ residentCredentials.password }}</dd>
+          </div>
+        </dl>
+        <p v-if="credentialsCopyMessage" class="mt-3 text-sm font-medium text-emerald-700" role="status">{{ credentialsCopyMessage }}</p>
+        <div class="mt-5 flex flex-wrap justify-end gap-3">
+          <button type="button" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" @click="copyResidentCredentials">Copy credentials</button>
+          <button type="button" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" @click="closeResidentCredentials">I have recorded it</button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -339,6 +370,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
 import * as householdsApi from '@/services/householdsApi'
 import * as authApi from '@/services/authApi'
+import { calculateAge } from '@/services/age'
 
 const route = useRoute()
 const router = useRouter()
@@ -354,6 +386,8 @@ const assessmentSuccess = ref(false)
 const showResidentForm = ref(false)
 const isSavingResident = ref(false)
 const residentFormError = ref('')
+const residentCredentials = ref(null)
+const credentialsCopyMessage = ref('')
 
 const memberForm = reactive({
   full_name: '',
@@ -369,11 +403,10 @@ const memberForm = reactive({
 })
 
 const residentForm = reactive({
-  username: '',
   email: '',
   first_name: '',
   last_name: '',
-  password: '',
+  credential_delivery: 'screen',
 })
 
 const assessmentForm = reactive({
@@ -387,6 +420,7 @@ const assessmentForm = reactive({
 
 const role = computed(() => authStore.user?.role)
 const isSecretary = computed(() => role.value === 'Barangay Secretary')
+const isResident = computed(() => role.value === 'Resident')
 const canCreateAssessment = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod'].includes(role.value))
 const canEditFullAssessment = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod'].includes(role.value))
 const canEditHealthFields = computed(() => role.value === 'Barangay Healthworker')
@@ -405,24 +439,8 @@ const memberDerivedFlags = computed(() => ({
   has_child: activeMembers.value.some((member) => member.is_child),
 }))
 
-function calculateAge(birthDateString) {
-  const birthDate = new Date(birthDateString)
-  if (Number.isNaN(birthDate.getTime())) return null
-  const today = new Date()
-  let age = today.getFullYear() - birthDate.getFullYear()
-  const monthDiff = today.getMonth() - birthDate.getMonth()
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-    age--
-  }
-  return age
-}
-
 function handleBirthDateChange() {
-  if (!memberForm.birth_date) return
-  const calculatedAge = calculateAge(memberForm.birth_date)
-  if (calculatedAge !== null) {
-    memberForm.age = calculatedAge
-  }
+  memberForm.age = calculateAge(memberForm.birth_date)
 }
 
 function priorityBadgeClass(priority) {
@@ -492,7 +510,7 @@ function cancelMemberForm() {
 }
 
 async function handleSaveMember() {
-  const payload = { ...memberForm, birth_date: memberForm.birth_date || null }
+  const { age, ...payload } = memberForm
   if (editingMemberId.value) {
     await householdsApi.updateMember(route.params.id, editingMemberId.value, payload)
   } else {
@@ -519,12 +537,19 @@ async function handleCreateResident() {
   isSavingResident.value = true
   residentFormError.value = ''
   try {
-    await authApi.createResidentAccount({
+    const response = await authApi.createResidentAccount({
       household_id: household.value.household_id,
       ...residentForm,
     })
+    if (response.data.temporary_password) {
+      residentCredentials.value = {
+        username: response.data.username,
+        password: response.data.temporary_password,
+      }
+      credentialsCopyMessage.value = ''
+    }
     showResidentForm.value = false
-    Object.assign(residentForm, { username: '', email: '', first_name: '', last_name: '', password: '' })
+    Object.assign(residentForm, { email: '', first_name: '', last_name: '', credential_delivery: 'screen' })
     await loadHousehold()
   } catch (error) {
     const data = error.response?.data
@@ -534,6 +559,21 @@ async function handleCreateResident() {
   } finally {
     isSavingResident.value = false
   }
+}
+
+async function copyResidentCredentials() {
+  const credentials = `Username: ${residentCredentials.value.username}\nPassword: ${residentCredentials.value.password}`
+  try {
+    await navigator.clipboard.writeText(credentials)
+    credentialsCopyMessage.value = 'Credentials copied. Store them securely.'
+  } catch {
+    credentialsCopyMessage.value = 'Copy is unavailable. Select and copy the credentials above.'
+  }
+}
+
+function closeResidentCredentials() {
+  residentCredentials.value = null
+  credentialsCopyMessage.value = ''
 }
 
 async function handleCreateAssessment() {

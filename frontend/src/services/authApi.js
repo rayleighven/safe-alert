@@ -12,6 +12,19 @@ export function logout(refresh) {
   return api.post('/auth/logout/', { refresh })
 }
 
+export function requestPasswordReset(email) {
+  return api.post('/auth/password-reset/request/', { email })
+}
+
+export function confirmPasswordReset(email, otp, newPassword, confirmPassword) {
+  return api.post('/auth/password-reset/confirm/', {
+    email,
+    otp,
+    new_password: newPassword,
+    confirm_password: confirmPassword,
+  })
+}
+
 export function getProfile() {
   return api.get('/auth/profile/')
 }

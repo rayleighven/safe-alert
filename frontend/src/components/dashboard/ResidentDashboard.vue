@@ -58,9 +58,6 @@
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Household members</p>
             <p class="mt-1 text-base font-bold tabular-nums text-slate-900">{{ households[0].total_members ?? '—' }}</p>
           </div>
-          <p v-if="households[0].evacuation_priority" class="sm:col-span-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
-            Preparedness priority: <strong>{{ households[0].evacuation_priority }}</strong>
-          </p>
         </div>
         <p v-else class="pt-5 text-sm text-slate-600">No household record is linked to this account yet. Contact your barangay office for help.</p>
 

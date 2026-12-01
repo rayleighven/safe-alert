@@ -33,7 +33,7 @@
             <input
               v-model.number="form.capacity"
               type="number"
-              min="0"
+              min="1"
               required
               class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -112,7 +112,7 @@
 
         <div v-if="photoPreview" class="rounded-lg border border-slate-200 p-3">
           <p class="mb-2 text-xs font-medium text-slate-500">Image Preview</p>
-          <img :src="photoPreview" alt="Evacuation center preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
+          <ImageWithFallback :src="photoPreview" alt="Evacuation center preview" img-class="h-40 w-full rounded-lg object-cover" fallback-class="h-40 w-full rounded-lg" />
         </div>
 
         <p v-if="errorMessage" class="text-sm text-red-600">{{ errorMessage }}</p>
@@ -141,6 +141,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppNavBar from '@/components/AppNavBar.vue'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import * as evacuationCentersApi from '@/services/evacuationCentersApi'
 
 const route = useRoute()
@@ -151,6 +152,7 @@ const isSaving = ref(false)
 const errorMessage = ref('')
 const photoFile = ref(null)
 const photoPreview = ref('')
+const savedPhoto = ref('')
 const photoError = ref('')
 
 const form = reactive({
@@ -177,7 +179,8 @@ onMounted(async () => {
       contact_number: response.data.contact_number || '',
       photo_url: response.data.photo_url || '',
     })
-    photoPreview.value = response.data.photo || response.data.photo_url || ''
+    savedPhoto.value = response.data.photo || ''
+    photoPreview.value = savedPhoto.value || response.data.photo_url || ''
   }
 })
 
@@ -197,21 +200,12 @@ function handlePhotoChange(event) {
 function handleRemovePhoto() {
   photoFile.value = null
   photoError.value = ''
-  photoPreview.value = form.photo_url || ''
+  photoPreview.value = form.photo_url || savedPhoto.value
 }
 
 function handlePhotoUrlInput() {
   if (photoFile.value) return // an uploaded file takes priority; ignore URL-driven preview changes
-  photoPreview.value = form.photo_url || ''
-}
-
-function handlePreviewError() {
-  // An unreachable/invalid image URL shouldn't block submission — just drop
-  // the broken preview. Doesn't touch form.photo_url, so the value the user
-  // typed is still submitted and validated server-side.
-  if (!photoFile.value) {
-    photoPreview.value = ''
-  }
+  photoPreview.value = form.photo_url || savedPhoto.value
 }
 
 async function handleSubmit() {

@@ -1,9 +1,15 @@
 from rest_framework import serializers
+from django.utils import timezone
 
+from core.serializers import StrictModelSerializer
+
+from core.choices import UserRole
 from .models import Household, HouseholdMember, VulnerabilityIndicator
 
 
-class HouseholdMemberSerializer(serializers.ModelSerializer):
+class HouseholdMemberSerializer(StrictModelSerializer):
+    age = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = HouseholdMember
         fields = [
@@ -11,10 +17,25 @@ class HouseholdMemberSerializer(serializers.ModelSerializer):
             'is_senior_citizen', 'is_pwd', 'is_pregnant', 'is_child',
             'created_at', 'is_archived', 'archived_at',
         ]
-        read_only_fields = ['member_id', 'created_at', 'is_archived', 'archived_at']
+        read_only_fields = ['member_id', 'age', 'created_at', 'is_archived', 'archived_at']
+
+    def validate_birth_date(self, value):
+        if value and value > timezone.localdate():
+            raise serializers.ValidationError('Birth date cannot be in the future.')
+        return value
+
+    def validate(self, attrs):
+        if self.instance is None and not attrs.get('birth_date'):
+            raise serializers.ValidationError({'birth_date': 'Birth date is required to calculate age.'})
+        return attrs
+
+    def get_age(self, obj):
+        # Age is derived when a record is read, so it stays current after a
+        # birthday even if the resident record has not otherwise been edited.
+        return HouseholdMember.age_on(obj.birth_date) if obj.birth_date else obj.age
 
 
-class VulnerabilityIndicatorSerializer(serializers.ModelSerializer):
+class VulnerabilityIndicatorSerializer(StrictModelSerializer):
     class Meta:
         model = VulnerabilityIndicator
         fields = [
@@ -33,23 +54,33 @@ class VulnerabilityIndicatorSerializer(serializers.ModelSerializer):
         ]
 
 
-class HouseholdListSerializer(serializers.ModelSerializer):
+class HouseholdListSerializer(StrictModelSerializer):
     """Lightweight serializer for list views — no nested members/indicators."""
 
     has_resident_account = serializers.SerializerMethodField()
+    barangay_name = serializers.CharField(source='barangay.name', read_only=True)
 
     class Meta:
         model = Household
         fields = [
             'household_id', 'household_number', 'head_of_family', 'purok',
-            'total_members', 'evacuation_priority', 'priority_score', 'barangay', 'has_resident_account',
+            'total_members', 'evacuation_priority', 'priority_score', 'barangay', 'barangay_name',
+            'has_resident_account',
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and request.user.role == UserRole.RESIDENT:
+            data.pop('evacuation_priority', None)
+            data.pop('priority_score', None)
+        return data
 
     def get_has_resident_account(self, obj):
         return bool(obj.resident_user_id)
 
 
-class HouseholdDetailSerializer(serializers.ModelSerializer):
+class HouseholdDetailSerializer(StrictModelSerializer):
     members = HouseholdMemberSerializer(many=True, required=False)
     vulnerability_indicators = VulnerabilityIndicatorSerializer(many=True, read_only=True)
     resident_account = serializers.SerializerMethodField()
@@ -63,6 +94,14 @@ class HouseholdDetailSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at', 'is_archived', 'archived_at',
             'members', 'vulnerability_indicators', 'resident_account',
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and request.user.role == UserRole.RESIDENT:
+            data.pop('evacuation_priority', None)
+            data.pop('priority_score', None)
+        return data
         # barangay and encoded_by are set server-side (from the requesting
         # user) in the view, not accepted from the client — prevents a
         # Secretary from encoding a household into another barangay.
@@ -81,7 +120,11 @@ class HouseholdDetailSerializer(serializers.ModelSerializer):
         validated_data['total_members'] = len(members_data)
         household = Household.objects.create(**validated_data)
         HouseholdMember.objects.bulk_create([
-            HouseholdMember(household=household, **member_data)
+            HouseholdMember(
+                household=household,
+                age=HouseholdMember.age_on(member_data['birth_date']),
+                **member_data,
+            )
             for member_data in members_data
         ])
         return household

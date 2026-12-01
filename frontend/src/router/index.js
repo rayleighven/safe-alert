@@ -6,6 +6,7 @@ import LandingView from '@/views/auth/LandingView.vue'
 import AccessSelectionView from '@/views/auth/AccessSelectionView.vue'
 import ProfileView from '@/views/auth/ProfileView.vue'
 import AccountsView from '@/views/auth/AccountsView.vue'
+import ForcePasswordChangeView from '@/views/auth/ForcePasswordChangeView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 
 import HouseholdListView from '@/views/households/HouseholdListView.vue'
@@ -35,6 +36,12 @@ const routes = [
     name: 'login',
     component: LoginView,
     meta: { requiresAuth: false },
+  },
+  {
+    path: '/change-password',
+    name: 'force-password-change',
+    component: ForcePasswordChangeView,
+    meta: { requiresAuth: true },
   },
   {
     path: '/dashboard',
@@ -170,6 +177,7 @@ const pageMeta = {
   landing: ['SAFE-ALERT | Community Readiness', 'SAFE-ALERT supports disaster readiness and emergency coordination in Baclayon, Bohol.'],
   'access-select': ['Choose Access | SAFE-ALERT', 'Choose the area associated with your SAFE-ALERT account.'],
   login: ['Sign In | SAFE-ALERT', 'Sign in to access SAFE-ALERT disaster readiness tools.'],
+  'force-password-change': ['Choose a Password | SAFE-ALERT', 'Replace the temporary SAFE-ALERT password before continuing.'],
   dashboard: ['Dashboard | SAFE-ALERT', 'View community readiness and emergency coordination information.'],
   profile: ['Profile | SAFE-ALERT', 'Manage your SAFE-ALERT profile and account security.'],
   accounts: ['Accounts | SAFE-ALERT', 'Manage SAFE-ALERT user accounts.'],
@@ -206,6 +214,17 @@ router.afterEach((to) => {
 
 router.beforeEach((to, from, next) => {
   const authStore = useAuthStore()
+
+  // A generated temporary password only unlocks the change-password screen.
+  if (authStore.isAuthenticated && authStore.mustChangePassword) {
+    if (to.name === 'force-password-change') {
+      next()
+    } else {
+      next({ name: 'force-password-change' })
+    }
+    return
+  }
+
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     next({ name: 'login' })
   } else if (['landing', 'access-select', 'login'].includes(to.name) && authStore.isAuthenticated) {
