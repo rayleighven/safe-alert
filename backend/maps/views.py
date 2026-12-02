@@ -1,7 +1,10 @@
+import uuid
+
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from core.choices import AuditAction, UserRole
@@ -40,8 +43,21 @@ class HazardMapViewSet(viewsets.ModelViewSet):
         user = self.request.user
         qs = HazardMap.objects.filter(is_archived=False).order_by('hazard_type', 'map_title')
         if user.role == UserRole.MDRRMO_OFFICER:
-            return qs  # sees both barangays
+            # The MDRRMO Officer covers both barangays; the list asks which one
+            # to open before showing any maps.
+            return self._scope_to_requested_barangay(qs)
         return qs.filter(barangay=user.barangay)
+
+    def _scope_to_requested_barangay(self, qs):
+        """Narrow the list to one barangay. Only the MDRRMO Officer gets this choice."""
+        requested = self.request.query_params.get('barangay')
+        if not requested:
+            return qs
+        try:
+            barangay_id = uuid.UUID(str(requested))
+        except (ValueError, AttributeError, TypeError):
+            raise ValidationError({'barangay': ['That is not a valid barangay id.']})
+        return qs.filter(barangay_id=barangay_id)
 
     def perform_create(self, serializer):
         instance = serializer.save(barangay=self.request.user.barangay, uploaded_by=self.request.user)

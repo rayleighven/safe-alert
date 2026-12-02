@@ -25,10 +25,24 @@ const imageFailed = ref(false)
 watch(() => props.src, () => { imageFailed.value = false })
 
 // Django returns absolute URLs for media fields. This also handles older or
-// manually stored /media/... paths by resolving them against the API host.
+// manually stored /media/... paths by resolving them against the API origin:
+// the SPA is served from a different origin (Vite on :5173, the API on :8000),
+// so a root-relative path must never resolve against the page itself.
 const imageSrc = computed(() => {
-  if (!props.src || !props.src.startsWith('/')) return props.src
+  const src = props.src
+  if (!src || !src.startsWith('/')) return src
   const apiUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
-  return new URL(props.src, apiUrl).toString()
+  let apiOrigin = window.location.origin
+  try {
+    // VITE_API_BASE_URL may be absolute (http://host:8000/api) or a proxy path (/api).
+    apiOrigin = new URL(apiUrl, window.location.origin).origin
+  } catch {
+    apiOrigin = window.location.origin
+  }
+  try {
+    return new URL(src, apiOrigin).toString()
+  } catch {
+    return src
+  }
 })
 </script>

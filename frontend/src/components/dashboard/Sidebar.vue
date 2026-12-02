@@ -149,7 +149,7 @@ const role = computed(() => authStore.user?.role)
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'User')
 const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase() || 'U')
 
-const canViewHouseholds = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'MDRRMO Officer', 'Resident'].includes(role.value))
+const canViewHouseholds = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident'].includes(role.value))
 const canViewSmsBroadcasts = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'MDRRMO Officer'].includes(role.value))
 const canViewReports = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident'].includes(role.value))
 const isSecretary = computed(() => role.value === 'Barangay Secretary')

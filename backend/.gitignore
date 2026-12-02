@@ -1,5 +1,7 @@
 venv/
 .env
+fake_account_credentials.csv
+media/hazard_map_images/synthetic_demo/
 __pycache__/
 *.pyc
 db.sqlite3

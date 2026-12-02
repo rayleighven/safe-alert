@@ -32,10 +32,8 @@ export function listSmsNotifications() {
   return api.get('/sms-notifications/')
 }
 
-export function stageSmsNotification(data) {
+// Creates the broadcast and sends it in the same request — every barangay
+// official account may send; there is no separate authorization step.
+export function sendSmsNotification(data) {
   return api.post('/sms-notifications/', data)
-}
-
-export function authorizeSmsNotification(smsId, data) {
-  return api.post(`/sms-notifications/${smsId}/authorize/`, data)
 }

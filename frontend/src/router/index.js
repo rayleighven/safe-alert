@@ -74,6 +74,13 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/households/import',
+    name: 'household-import',
+    // Lazy-loaded: only the Barangay Secretary opens this page.
+    component: () => import('@/views/households/RbiImportView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/households/:id/edit',
     name: 'household-edit',
     component: HouseholdFormView,
@@ -152,6 +159,14 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/hazard-maps/:id/preview',
+    name: 'hazard-map-preview',
+    // Own page (not an overlay): the map gets the full width and its own
+    // zoom/pan/full-screen controls.
+    component: () => import('@/views/maps/HazardMapPreviewView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/hazard-maps/:id/interactive',
     name: 'hazard-map-interactive',
     // Lazy-loaded: pulls in MapLibre GL, which is large and only needed here.
@@ -192,7 +207,7 @@ const pageMeta = {
   announcements: ['Announcements | SAFE-ALERT', 'Read community safety announcements and advisories.'],
   'announcement-new': ['New Announcement | SAFE-ALERT', 'Create a community safety announcement.'],
   'announcement-edit': ['Edit Announcement | SAFE-ALERT', 'Update a community safety announcement.'],
-  'sms-notifications': ['SMS Broadcasts | SAFE-ALERT', 'Review and authorize emergency SMS broadcasts.'],
+  'sms-notifications': ['SMS Broadcasts | SAFE-ALERT', 'Send and review emergency SMS broadcasts.'],
   'hazard-maps': ['Hazard Maps | SAFE-ALERT', 'View hazard map references for Baclayon, Bohol.'],
   'hazard-map-new': ['Add Hazard Map | SAFE-ALERT', 'Add a hazard map reference.'],
   'hazard-map-edit': ['Edit Hazard Map | SAFE-ALERT', 'Update a hazard map reference.'],

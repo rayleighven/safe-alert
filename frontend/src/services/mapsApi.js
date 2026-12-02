@@ -1,7 +1,9 @@
 import api from './api'
 
-export function listHazardMaps() {
-  return api.get('/hazard-maps/')
+// `params` ({ barangay }) is only meaningful for the MDRRMO Officer; other
+// callers pass nothing and keep the previous behaviour.
+export function listHazardMaps(params) {
+  return params ? api.get('/hazard-maps/', { params }) : api.get('/hazard-maps/')
 }
 
 export function listArchivedHazardMaps() {

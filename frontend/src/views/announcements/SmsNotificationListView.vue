@@ -12,19 +12,19 @@
         <div>
           <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">SMS Broadcasts</h1>
           <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
-            Emergency SMS staging, Chairperson authorization queue, and carrier delivery logs.
+            Send emergency SMS to households, and review carrier delivery logs.
           </p>
         </div>
         <button
-          v-if="isSecretary"
+          v-if="canSendSms"
           type="button"
           class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-          @click="showStageForm = !showStageForm"
+          @click="toggleForm"
         >
-          <svg v-if="!showStageForm" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <svg v-if="!showForm" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
           </svg>
-          <span>{{ showStageForm ? 'Cancel Staging' : 'Stage Broadcast' }}</span>
+          <span>{{ showForm ? 'Cancel' : 'New Broadcast' }}</span>
         </button>
       </div>
     </header>
@@ -37,26 +37,29 @@
         </svg>
       </span>
       <div class="leading-relaxed">
-        <strong class="font-bold">Gateway Notice:</strong> The SMS gateway may operate in dry-run simulation mode without live carrier credentials. Authorized broadcasts will show as <strong>Simulated</strong> in the delivery audit log below without charging airtime.
+        <strong class="font-bold">Gateway Notice:</strong> The SMS gateway may operate in dry-run simulation mode without live carrier credentials. Broadcasts will then show as <strong>Simulated</strong> in the delivery audit log below without charging airtime.
       </div>
     </div>
 
-    <!-- Staging Form (Secretary) -->
+    <!-- Send Form (any barangay official) -->
     <form
-      v-if="showStageForm"
+      v-if="showForm && canSendSms"
       class="space-y-4 rounded-2xl border border-blue-200/90 bg-white p-5 sm:p-6 shadow-card"
-      @submit.prevent="handleStage"
+      @submit.prevent="handleSend"
     >
       <div class="border-b border-slate-100 pb-3">
-        <h2 class="text-base font-bold text-slate-900">Stage Emergency Broadcast</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Staged messages require BDRRMC Chairperson authorization before transmission.</p>
+        <h2 class="text-base font-bold text-slate-900">Send Emergency Broadcast</h2>
+        <p class="mt-0.5 text-xs text-slate-500">
+          This is sent immediately to the selected households — there is no approval step, and a
+          sent message cannot be recalled.
+        </p>
       </div>
 
       <div>
         <label for="sms-subject" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Subject</label>
         <input
           id="sms-subject"
-          v-model="stageForm.subject"
+          v-model="form.subject"
           type="text"
           required
           placeholder="e.g. PAGASA Tropical Cyclone Warning"
@@ -67,11 +70,11 @@
       <div>
         <div class="flex items-center justify-between mb-1">
           <label for="sms-body" class="block text-xs font-bold uppercase tracking-wider text-slate-700">Message Body</label>
-          <span class="text-[11px] font-semibold text-slate-400 tabular-nums">{{ stageForm.message_body.length }} / 480</span>
+          <span class="text-[11px] font-semibold text-slate-400 tabular-nums">{{ form.message_body.length }} / 480</span>
         </div>
         <textarea
           id="sms-body"
-          v-model="stageForm.message_body"
+          v-model="form.message_body"
           required
           rows="3"
           maxlength="480"
@@ -84,7 +87,7 @@
         <label for="sms-recipients" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Target Recipients</label>
         <select
           id="sms-recipients"
-          v-model="stageForm.recipient_type"
+          v-model="form.recipient_type"
           required
           class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
         >
@@ -92,28 +95,53 @@
           <option value="High Priority">High priority households only</option>
           <option value="Medium">Medium priority households</option>
           <option value="Low">Low priority households</option>
-          <option value="Custom">Custom selection (chosen at authorization time)</option>
+          <option value="Custom">Choose specific households</option>
         </select>
       </div>
 
-      <p v-if="stageError" class="rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700" role="alert">
-        {{ stageError }}
+      <div v-if="form.recipient_type === 'Custom'">
+        <label for="sms-household-filter" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+          Households ({{ form.household_ids.length }} selected)
+        </label>
+        <input
+          id="sms-household-filter"
+          v-model="householdFilter"
+          type="search"
+          placeholder="Filter by household #, head of family, or purok..."
+          class="mb-2 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+        />
+        <select
+          v-model="form.household_ids"
+          multiple
+          class="h-40 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+        >
+          <option v-for="household in filteredHouseholds" :key="household.household_id" :value="household.household_id">
+            {{ household.household_number }} — {{ household.head_of_family }} ({{ household.purok }})
+          </option>
+        </select>
+        <p class="mt-1 text-[11px] text-slate-500">
+          Households without a contact number cannot receive the text and are not counted.
+        </p>
+      </div>
+
+      <p v-if="formError" class="rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700" role="alert">
+        {{ formError }}
       </p>
 
       <div class="flex justify-end gap-2.5 pt-2">
         <button
           type="button"
           class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-          @click="showStageForm = false"
+          @click="showForm = false"
         >
           Cancel
         </button>
         <button
           type="submit"
-          :disabled="isStaging"
+          :disabled="isSending"
           class="rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-blue-300"
         >
-          {{ isStaging ? 'Staging...' : 'Stage for Authorization' }}
+          {{ isSending ? 'Sending…' : 'Send Broadcast Now' }}
         </button>
       </div>
     </form>
@@ -142,7 +170,7 @@
         </svg>
       </div>
       <h3 class="mt-4 text-sm font-bold text-slate-800">No broadcasts recorded</h3>
-      <p class="mt-1 text-xs text-slate-500">Staged and dispatched SMS broadcasts will be archived here.</p>
+      <p class="mt-1 text-xs text-slate-500">Sent SMS broadcasts will be listed here with their delivery logs.</p>
     </div>
 
     <!-- Broadcasts Feed -->
@@ -157,7 +185,9 @@
           <div>
             <h2 class="text-base font-bold text-slate-900">{{ n.subject }}</h2>
             <p class="mt-0.5 text-xs text-slate-400 font-medium">
-              Target: <span class="text-slate-600 font-semibold">{{ n.recipient_type }}</span> · Staged {{ formatDate(n.created_at) }}
+              Target: <span class="text-slate-600 font-semibold">{{ n.recipient_type }}</span>
+              · {{ n.sent_at ? 'Sent' : 'Created' }} {{ formatDate(n.sent_at || n.created_at) }}
+              <template v-if="n.sent_by"> by <span class="text-slate-600 font-semibold">{{ n.sent_by }}</span></template>
             </p>
           </div>
           <span :class="statusBadgeClass(n.status)" class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold">
@@ -171,50 +201,13 @@
         </p>
 
         <!-- Sent Counts Summary -->
-        <div v-if="n.status !== 'Pending'" class="mt-3 flex items-center gap-3 text-xs text-slate-500 font-medium tabular-nums">
-          <span class="text-emerald-700 font-bold">{{ n.sent_count }} sent</span>
+        <div class="mt-3 flex items-center gap-3 text-xs text-slate-500 font-medium tabular-nums">
+          <span class="text-emerald-700 font-bold">{{ n.sent_count }} delivered</span>
           <span>·</span>
           <span class="text-red-700 font-bold">{{ n.failed_count }} failed</span>
           <span>·</span>
           <span>{{ n.total_recipients }} total recipients</span>
         </div>
-
-        <!-- Chairperson Authorization Panel (Pending only) -->
-        <div v-if="isChairperson && n.status === 'Pending' && !n.initiated_by" class="mt-4 border-t border-slate-100 pt-4">
-          <div v-if="n.recipient_type === 'Custom'" class="mb-3">
-            <label :for="`custom-select-${n.sms_id}`" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-              Select Recipient Households
-            </label>
-            <select
-              :id="`custom-select-${n.sms_id}`"
-              multiple
-              v-model="customSelections[n.sms_id]"
-              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs h-32 focus:border-blue-500 focus:outline-none"
-            >
-              <option v-for="h in households" :key="h.household_id" :value="h.household_id">
-                {{ h.household_number }} — {{ h.head_of_family }} ({{ h.purok }})
-              </option>
-            </select>
-          </div>
-          <button
-            type="button"
-            :disabled="isAuthorizing[n.sms_id]"
-            class="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:bg-emerald-300"
-            @click="handleAuthorize(n)"
-          >
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-            </svg>
-            <span>{{ isAuthorizing[n.sms_id] ? 'Authorizing & Dispatching...' : 'Authorize & Broadcast Now' }}</span>
-          </button>
-        </div>
-
-        <p v-if="!isChairperson && n.status === 'Pending' && !n.initiated_by" class="mt-3 text-xs font-medium text-amber-700">
-          Awaiting authorization by the BDRRMC Chairperson before broadcast.
-        </p>
-        <p v-if="isChairperson && n.status === 'Pending' && n.initiated_by" class="mt-3 text-xs font-medium text-amber-700">
-          Authorization was recorded; recipient delivery remains pending. Review delivery logs before taking further action.
-        </p>
 
         <!-- Delivery Log Drawer/Accordion -->
         <div v-if="n.logs && n.logs.length > 0" class="mt-4 border-t border-slate-100 pt-3">
@@ -263,31 +256,45 @@ import { useAuthStore } from '@/stores/auth'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as householdsApi from '@/services/householdsApi'
 
+// Every barangay official account can send; the municipal MDRRMO account and
+// residents cannot (the API enforces the same rule).
+const SMS_SENDER_ROLES = [
+  'Barangay Secretary',
+  'BDRRMC Chairperson',
+  'Barangay Kagawad/Tanod',
+  'Barangay Healthworker',
+]
+
 const authStore = useAuthStore()
 
 const notifications = ref([])
 const households = ref([])
 const isLoading = ref(true)
-const showStageForm = ref(false)
-const isStaging = ref(false)
-const stageError = ref('')
+const showForm = ref(false)
+const isSending = ref(false)
+const formError = ref('')
 const actionMessage = ref('')
 const actionSuccess = ref(false)
-const customSelections = reactive({})
-const isAuthorizing = reactive({})
+const householdFilter = ref('')
 const expandedLogs = reactive({})
 
 const role = computed(() => authStore.user?.role)
-const isSecretary = computed(() => role.value === 'Barangay Secretary')
-const isChairperson = computed(() => role.value === 'BDRRMC Chairperson')
+const canSendSms = computed(() => SMS_SENDER_ROLES.includes(role.value))
 
-const stageForm = reactive({ subject: '', message_body: '', recipient_type: 'All' })
+const form = reactive({ subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
+
+const filteredHouseholds = computed(() => {
+  const term = householdFilter.value.trim().toLowerCase()
+  if (!term) return households.value
+  return households.value.filter((household) => [household.household_number, household.head_of_family, household.purok]
+    .some((value) => String(value || '').toLowerCase().includes(term)))
+})
 
 function statusBadgeClass(status) {
   if (status === 'Sent') return 'bg-emerald-100 text-emerald-800'
   if (status === 'Partially Sent') return 'bg-amber-100 text-amber-800'
   if (status === 'Failed') return 'bg-red-100 text-red-800'
-  return 'bg-amber-50 text-amber-800 border border-amber-200'
+  return 'bg-slate-100 text-slate-700'
 }
 
 function deliveryBadgeClass(status) {
@@ -306,15 +313,20 @@ function toggleLogs(smsId) {
   expandedLogs[smsId] = !expandedLogs[smsId]
 }
 
+function toggleForm() {
+  showForm.value = !showForm.value
+  formError.value = ''
+}
+
 async function loadData() {
   isLoading.value = true
   try {
-    const [notificationsRes, householdsRes] = await Promise.all([
-      announcementsApi.listSmsNotifications(),
-      householdsApi.listHouseholds(),
-    ])
+    const requests = [announcementsApi.listSmsNotifications()]
+    // Only senders need the household picker; read-only accounts skip it.
+    if (canSendSms.value) requests.push(householdsApi.listHouseholds())
+    const [notificationsRes, householdsRes] = await Promise.all(requests)
     notifications.value = notificationsRes.data
-    households.value = householdsRes.data
+    if (householdsRes) households.value = householdsRes.data
   } finally {
     isLoading.value = false
   }
@@ -322,44 +334,33 @@ async function loadData() {
 
 onMounted(loadData)
 
-async function handleStage() {
-  isStaging.value = true
-  stageError.value = ''
+async function handleSend() {
+  if (!window.confirm('Send this broadcast now? SMS messages cannot be recalled once sent.')) return
+  isSending.value = true
+  formError.value = ''
   actionMessage.value = ''
   try {
-    await announcementsApi.stageSmsNotification(stageForm)
-    Object.assign(stageForm, { subject: '', message_body: '', recipient_type: 'All' })
-    showStageForm.value = false
-    await loadData()
-    actionSuccess.value = true
-    actionMessage.value = 'Broadcast staged for authorization.'
-  } catch (error) {
-    stageError.value = error.response?.data
-      ? Object.values(error.response.data).flat().join(' ')
-      : 'Failed to stage broadcast.'
-  } finally {
-    isStaging.value = false
-  }
-}
-
-async function handleAuthorize(notification) {
-  if (!window.confirm(`Authorize and send this broadcast to recipients matching "${notification.recipient_type}"?`)) return
-  isAuthorizing[notification.sms_id] = true
-  actionMessage.value = ''
-  try {
-    const payload = {}
-    if (notification.recipient_type === 'Custom') {
-      payload.household_ids = customSelections[notification.sms_id] || []
+    const payload = {
+      subject: form.subject,
+      message_body: form.message_body,
+      recipient_type: form.recipient_type,
     }
-    await announcementsApi.authorizeSmsNotification(notification.sms_id, payload)
+    if (form.recipient_type === 'Custom') payload.household_ids = form.household_ids
+
+    const { data } = await announcementsApi.sendSmsNotification(payload)
+    Object.assign(form, { subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
+    householdFilter.value = ''
+    showForm.value = false
     await loadData()
     actionSuccess.value = true
-    actionMessage.value = 'Broadcast authorization completed.'
+    actionMessage.value = `Broadcast sent — ${data.sent_count} delivered, ${data.failed_count} failed of ${data.total_recipients} recipient(s).`
   } catch (error) {
-    actionSuccess.value = false
-    actionMessage.value = error.response?.data ? Object.values(error.response.data).flat().join(' ') : 'Failed to authorize broadcast.'
+    const data = error.response?.data
+    formError.value = data
+      ? Object.values(data).flat().join(' ')
+      : 'Failed to send the broadcast. Check the connection and try again.'
   } finally {
-    isAuthorizing[notification.sms_id] = false
+    isSending.value = false
   }
 }
 </script>

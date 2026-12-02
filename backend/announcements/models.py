@@ -66,7 +66,9 @@ class SMSNotification(TimeStampedModel, ArchivableModel):
         related_name='sms_notifications_initiated',
         null=True,
         blank=True,
-        help_text='The BDRRMC Chairperson who authorized this broadcast.',
+        help_text='The barangay official who sent this broadcast. Sending is a single '
+                   'step — every barangay official account may send, with no separate '
+                   'authorization.',
     )
     sent_at = models.DateTimeField(null=True, blank=True)
 

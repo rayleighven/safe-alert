@@ -43,6 +43,7 @@ class HazardType(models.TextChoices):
     STORM_SURGE = 'Storm Surge', 'Storm Surge'
     LANDSLIDE = 'Landslide', 'Landslide'
     EARTHQUAKE = 'Earthquake', 'Earthquake'
+    OTHER = 'Other', 'Other'
 
 
 class DisasterType(models.TextChoices):

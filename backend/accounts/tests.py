@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from axes.models import AccessAttempt
@@ -39,7 +39,9 @@ class LoginLockoutTests(TestCase):
             'email': 'bhw-lockout@example.com',
             'role': UserRole.BARANGAY_HEALTHWORKER,
             'barangay': self.barangay.name,
+            'assigned_purok': 'Purok 1',
             'status': UserStatus.ACTIVE,
+            'contact_number': '09171234567',
             'credential_delivery': 'screen',
         })
         serializer.is_valid(raise_exception=True)
@@ -140,6 +142,7 @@ class BarangayAccountScopeTests(TestCase):
             'email': 'not-allowed@example.com',
             'role': UserRole.BARANGAY_HEALTHWORKER,
             'barangay': self.poblacion.name,
+            'assigned_purok': 'Purok 1',
             'status': UserStatus.ACTIVE,
             'credential_delivery': 'screen',
         })
@@ -150,11 +153,14 @@ class BarangayAccountScopeTests(TestCase):
             'username': 'new_cambanac_tanod',
             'email': 'new-tanod@example.com',
             'role': UserRole.BARANGAY_KAGAWAD_TANOD,
+            'assigned_purok': 'Purok 2',
             'status': UserStatus.ACTIVE,
+            'contact_number': '09171234567',
             'credential_delivery': 'screen',
         })
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()['barangay'], self.cambanac.name)
+        self.assertEqual(response.json()['assigned_purok'], 'Purok 2')
 
     def test_secretary_can_change_a_local_accounts_status(self):
         response = self.client.patch(
@@ -224,8 +230,10 @@ class DuplicateEmailValidationTests(TestCase):
         response = self.client.post(reverse('user-admin-list'), {
             'username': 'email_test_new_3',
             'role': UserRole.BARANGAY_KAGAWAD_TANOD,
+            'assigned_purok': 'Purok 1',
             'status': UserStatus.ACTIVE,
             'email': 'unique@example.com',
+            'contact_number': '09171234567',
             'credential_delivery': 'screen',
         })
         self.assertEqual(response.status_code, 201)
@@ -279,7 +287,9 @@ class GeneratedCredentialDeliveryTests(TestCase):
             'username': 'generated_credential_user',
             'email': 'recipient@example.com',
             'role': UserRole.BARANGAY_HEALTHWORKER,
+            'assigned_purok': 'Purok 1',
             'status': UserStatus.ACTIVE,
+            'contact_number': '09171234567',
             'credential_delivery': 'screen',
         }
         data.update(overrides)
@@ -318,6 +328,17 @@ class GeneratedCredentialDeliveryTests(TestCase):
         self.assertIn('Username: generated_credential_user', mail.outbox[0].body)
         self.assertIn('Temporary password:', mail.outbox[0].body)
 
+        # Same dark, logo-branded design as the reset code email.
+        message = mail.outbox[0]
+        self.assertEqual(message.alternatives[0][1], 'text/html')
+        html = message.alternatives[0][0]
+        self.assertIn('generated_credential_user', html)
+        self.assertIn('Temporary password', html)
+        self.assertIn('cid:safe-alert-logo', html)
+        self.assertTrue(
+            any(part.get('Content-ID') == '<safe-alert-logo>' for part in message.attachments),
+        )
+
     @override_settings(EMAIL_DRY_RUN=True)
     def test_email_delivery_does_not_create_account_when_smtp_is_not_live(self):
         response = self.client.post(reverse('user-admin-list'), self.account_data(credential_delivery='email'))
@@ -346,7 +367,9 @@ class GeneratedUsernameTests(TestCase):
             'first_name': 'Rosa',
             'last_name': 'Delacruz',
             'role': UserRole.BARANGAY_HEALTHWORKER,
+            'assigned_purok': 'Purok 1',
             'status': UserStatus.ACTIVE,
+            'contact_number': '09171234567',
             'credential_delivery': 'screen',
         }
         data.update(overrides)
@@ -371,7 +394,7 @@ class GeneratedUsernameTests(TestCase):
         self.assertEqual(response.json()['username'], 'rdelacruz-2')
 
     def test_resident_username_is_generated_from_the_household_number(self):
-        from households.models import Household
+        from households.models import Household, HouseholdMember
 
         household = Household.objects.create(
             barangay=self.barangay,
@@ -383,15 +406,20 @@ class GeneratedUsernameTests(TestCase):
             total_members=2,
             encoded_by=self.secretary,
         )
+        # The resident account takes its email from the head of the family.
+        HouseholdMember.objects.create(
+            household=household, full_name='Test Family Head', email='head-42@example.com',
+            birth_date=date(1980, 1, 1), age=46, sex='Male', relationship='Head of Family',
+        )
 
         response = self.client.post(reverse('user-admin-create-resident'), {
             'household_id': str(household.household_id),
-            'email': 'resident-42@example.com',
             'credential_delivery': 'screen',
         })
 
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 201, response.json())
         self.assertEqual(response.json()['username'], 'hh-000042')
+        self.assertEqual(response.json()['email'], 'head-42@example.com')
         self.assertTrue(response.json()['must_change_password'])
         user = User.objects.get(username='hh-000042')
         self.assertTrue(user.check_password(response.json()['temporary_password']))
@@ -419,7 +447,9 @@ class FirstLoginPasswordChangeTests(TestCase):
             'first_name': 'Rosa',
             'last_name': 'Delacruz',
             'role': UserRole.BARANGAY_HEALTHWORKER,
+            'assigned_purok': 'Purok 1',
             'status': UserStatus.ACTIVE,
+            'contact_number': '09171234567',
             'credential_delivery': 'screen',
         })
         self.assertEqual(created.status_code, 201)
@@ -461,6 +491,11 @@ class FirstLoginPasswordChangeTests(TestCase):
     PASSWORD_RESET_OTP_TTL_MINUTES=10,
     PASSWORD_RESET_OTP_MAX_ATTEMPTS=5,
 )
+@override_settings(
+    EMAIL_DRY_RUN=False,
+    EMAIL_HOST='mail.example.test',
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+)
 class PasswordResetTests(TestCase):
     def setUp(self):
         barangay = Barangay.objects.create(
@@ -480,6 +515,19 @@ class PasswordResetTests(TestCase):
         self.assertIn('123456', mail.outbox[0].body)
         self.assertEqual(PasswordResetCode.objects.filter(user=self.user, used_at__isnull=True).count(), 1)
 
+        # The HTML version carries the same code, the safety section, and the
+        # SAFE-ALERT logo as an inline (CID) attachment.
+        message = mail.outbox[0]
+        self.assertEqual(message.alternatives[0][1], 'text/html')
+        html = message.alternatives[0][0]
+        self.assertIn('123456', html)
+        self.assertIn('cid:safe-alert-logo', html)
+        self.assertIn("If this wasn", html)
+        self.assertTrue(
+            any(part.get('Content-ID') == '<safe-alert-logo>' for part in message.attachments),
+            'the logo must travel with the message as an inline image',
+        )
+
         confirm_response = self.client.post(reverse('password-reset-confirm'), {
             'email': self.user.email,
             'otp': '123456',
@@ -491,6 +539,26 @@ class PasswordResetTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('New-Correct-Password-456!'))
         self.assertFalse(PasswordResetCode.objects.filter(user=self.user, used_at__isnull=True).exists())
+
+    def test_request_rejects_an_email_with_no_account(self):
+        response = self.client.post(reverse('password-reset-request'), {'email': 'nobody@example.com'})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('email', response.json())
+        self.assertIn('No SAFE-ALERT account', ' '.join(response.json()['email']))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(PasswordResetCode.objects.exists())
+
+    def test_request_rejects_an_inactive_account(self):
+        self.user.status = UserStatus.INACTIVE
+        self.user.is_active = False
+        self.user.save(update_fields=['status', 'is_active'])
+
+        response = self.client.post(reverse('password-reset-request'), {'email': self.user.email})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('not active', ' '.join(response.json()['email']))
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_invalid_otp_does_not_change_password(self):
         PasswordResetCode.objects.create(
@@ -572,3 +640,410 @@ class PasswordChangeSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn('confirm_password', response.json())
+
+
+class ProfileNameValidationTests(TestCase):
+    """First and last name are letters only, and never blank — for every role.
+
+    The profile form is the same for every role, so the rule lives in the
+    profile serializer itself rather than in one screen.
+    """
+
+    ROLES = [
+        UserRole.BARANGAY_SECRETARY,
+        UserRole.BDRRMC_CHAIRPERSON,
+        UserRole.BARANGAY_KAGAWAD_TANOD,
+        UserRole.BARANGAY_HEALTHWORKER,
+        UserRole.MDRRMO_OFFICER,
+        UserRole.RESIDENT,
+    ]
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion',
+            municipality='Baclayon',
+            province='Bohol',
+            contact_number='09171234567',
+        )
+        self.client = APIClient()
+
+    def _user(self, role, index):
+        return User.objects.create_user(
+            username=f'name_validation_{index}',
+            password='Correct-Horse-Battery-Staple-123!',
+            first_name='Juan',
+            last_name='Dela Cruz',
+            role=role,
+            barangay=None if role == UserRole.MDRRMO_OFFICER else self.barangay,
+            status=UserStatus.ACTIVE,
+        )
+
+    def _patch(self, user, payload):
+        self.client.force_authenticate(user)
+        return self.client.patch(reverse('profile'), payload, format='json')
+
+    def test_empty_names_are_rejected_for_every_role(self):
+        for index, role in enumerate(self.ROLES):
+            user = self._user(role, index)
+            for field in ('first_name', 'last_name'):
+                with self.subTest(role=role, field=field):
+                    response = self._patch(user, {field: ''})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(field, response.json())
+
+    def test_whitespace_only_names_are_rejected(self):
+        user = self._user(UserRole.BARANGAY_SECRETARY, 0)
+
+        response = self._patch(user, {'first_name': '   ', 'last_name': 'Dela Cruz'})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('first_name', response.json())
+
+    def test_names_with_digits_are_rejected(self):
+        user = self._user(UserRole.BARANGAY_SECRETARY, 0)
+        for value in ('Juan1', '123', 'Juan 2nd', 'D3la Cruz'):
+            with self.subTest(value=value):
+                response = self._patch(user, {'first_name': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('first_name', response.json())
+
+    def test_symbols_that_are_not_part_of_a_name_are_rejected(self):
+        user = self._user(UserRole.BARANGAY_SECRETARY, 0)
+
+        response = self._patch(user, {'last_name': 'Dela@Cruz'})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('last_name', response.json())
+
+    def test_a_real_name_is_accepted_and_trimmed(self):
+        user = self._user(UserRole.RESIDENT, 0)
+
+        response = self._patch(user, {'first_name': '  Ma. Corazón  ', 'last_name': "O'Brien-Peña", 'contact_number': '09171234567'})
+
+        self.assertEqual(response.status_code, 200, response.json())
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, 'Ma. Corazón')
+        self.assertEqual(user.last_name, "O'Brien-Peña")
+
+    def test_account_creation_rejects_numbers_in_names(self):
+        secretary = self._user(UserRole.BARANGAY_SECRETARY, 0)
+        self.client.force_authenticate(secretary)
+
+        response = self.client.post(reverse('user-admin-list'), {
+            'email': 'digit.name@example.com',
+            'first_name': 'Juan2',
+            'last_name': 'Dela Cruz',
+            'role': UserRole.BARANGAY_HEALTHWORKER,
+            'assigned_purok': 'Purok 1',
+            'credential_delivery': 'screen',
+        })
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('first_name', response.json())
+
+
+class AccountCreationRulesTests(TestCase):
+    """Purok is mandatory, new accounts start active, the Secretary stays active."""
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='rules_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _payload(self, **overrides):
+        data = {
+            'email': 'rules-staff@example.com',
+            'first_name': 'Rosa',
+            'last_name': 'Delacruz',
+            'role': UserRole.BARANGAY_KAGAWAD_TANOD,
+            'assigned_purok': 'Purok 3',
+            'contact_number': '09171234567',
+            'credential_delivery': 'screen',
+        }
+        data.update(overrides)
+        return data
+
+    def test_assigned_purok_is_required(self):
+        for value in ('', '   '):
+            with self.subTest(value=repr(value)):
+                response = self.client.post(reverse('user-admin-list'), self._payload(assigned_purok=value))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('assigned_purok', response.json())
+
+    def test_a_new_account_is_created_active(self):
+        response = self.client.post(reverse('user-admin-list'), self._payload(status=UserStatus.INACTIVE))
+
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertEqual(response.json()['status'], UserStatus.ACTIVE)
+        user = User.objects.get(username=response.json()['username'])
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertTrue(user.is_active)
+        self.assertEqual(user.assigned_purok, 'Purok 3')
+
+    def test_the_secretary_account_cannot_be_deactivated(self):
+        response = self.client.patch(
+            reverse('user-admin-detail', args=[self.secretary.user_id]),
+            {'status': UserStatus.INACTIVE},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('status', response.json())
+        self.secretary.refresh_from_db()
+        self.assertEqual(self.secretary.status, UserStatus.ACTIVE)
+
+    def test_the_secretary_account_cannot_be_archived(self):
+        response = self.client.post(
+            reverse('user-admin-archive', args=[self.secretary.user_id]),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.secretary.refresh_from_db()
+        self.assertEqual(self.secretary.status, UserStatus.ACTIVE)
+
+    def test_other_officials_can_still_be_deactivated_later(self):
+        created = self.client.post(reverse('user-admin-list'), self._payload())
+        user_id = created.json()['user_id']
+
+        response = self.client.patch(
+            reverse('user-admin-detail', args=[user_id]),
+            {'status': UserStatus.INACTIVE},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.assertEqual(User.objects.get(pk=user_id).status, UserStatus.INACTIVE)
+
+
+class ResidentAccountEmailTests(TestCase):
+    """A resident's account uses the head of the family's email — never a typed one."""
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='resident_email_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _household(self, head_email=None):
+        from households.models import Household, HouseholdMember
+
+        household = Household.objects.create(
+            barangay=self.barangay, household_number='HH-EMAIL-001',
+            head_of_family='Ana Reyes', contact_number='09170000000',
+            address='Purok 1', purok='Purok 1', total_members=1,
+            encoded_by=self.secretary,
+        )
+        HouseholdMember.objects.create(
+            household=household, full_name='Ana Reyes', email=head_email,
+            birth_date=date(1985, 5, 5), age=41, sex='Female', relationship='Head of Family',
+        )
+        return household
+
+    def test_the_head_email_is_used_and_no_email_is_typed(self):
+        household = self._household(head_email='ana.reyes@example.com')
+
+        response = self.client.post(reverse('user-admin-create-resident'), {
+            'household_id': str(household.household_id),
+            'credential_delivery': 'screen',
+        })
+
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertEqual(response.json()['email'], 'ana.reyes@example.com')
+        user = User.objects.get(pk=response.json()['user_id'])
+        self.assertEqual(user.email, 'ana.reyes@example.com')
+        # Names fall back to the head of the family when left blank.
+        self.assertEqual(user.first_name, 'Ana')
+        self.assertEqual(user.last_name, 'Reyes')
+
+    def test_a_household_head_without_an_email_is_reported_clearly(self):
+        household = self._household(head_email=None)
+
+        response = self.client.post(reverse('user-admin-create-resident'), {
+            'household_id': str(household.household_id),
+            'credential_delivery': 'screen',
+        })
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('household_id', response.json())
+        self.assertIn('no email address', ' '.join(response.json()['household_id']))
+        self.assertFalse(User.objects.filter(role=UserRole.RESIDENT).exists())
+
+
+class AccountContactNumberTests(TestCase):
+    """Staff accounts carry the phone number evacuation centers reuse."""
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='contact_test_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _payload(self, **overrides):
+        payload = {
+            'username': 'contact_test_chair',
+            'role': UserRole.BDRRMC_CHAIRPERSON,
+            'status': UserStatus.ACTIVE,
+            'email': 'chair.contact@example.com',
+            'credential_delivery': 'screen',
+            'assigned_purok': 'Purok 1',
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_an_account_can_be_created_with_a_contact_number(self):
+        response = self.client.post(
+            reverse('user-admin-list'),
+            self._payload(first_name='Maria', last_name='Santos', contact_number='09171234567'),
+        )
+
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertEqual(response.json()['contact_number'], '09171234567')
+        self.assertEqual(
+            User.objects.get(username='contact_test_chair').contact_number,
+            '09171234567',
+        )
+
+    def test_an_invalid_contact_number_is_rejected(self):
+        response = self.client.post(
+            reverse('user-admin-list'),
+            self._payload(contact_number='call me maybe'),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('contact_number', response.json())
+
+    def test_a_missing_contact_number_is_rejected(self):
+        response = self.client.post(
+            reverse('user-admin-list'),
+            self._payload(contact_number=''),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('contact_number', response.json())
+        self.assertIn('required', ' '.join(response.json()['contact_number']).lower())
+
+    def test_the_barangay_secretary_role_cannot_be_created_from_the_forms(self):
+        response = self.client.post(
+            reverse('user-admin-list'),
+            self._payload(role=UserRole.BARANGAY_SECRETARY),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('role', response.json())
+
+    def test_a_profile_save_without_a_contact_number_is_rejected(self):
+        self.client.force_authenticate(self.secretary)
+        User.objects.filter(pk=self.secretary.pk).update(contact_number='')
+
+        response = self.client.patch(reverse('profile'), {'first_name': 'Ana'}, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('contact_number', response.json())
+
+    def test_the_profile_exposes_the_contact_number(self):
+        self.secretary.contact_number = '09170009999'
+        self.secretary.save()
+
+        response = self.client.get(reverse('profile'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['contact_number'], '09170009999')
+
+
+class UsernameChangeTests(TestCase):
+    """A profile may rename itself once every 30 days."""
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.user = User.objects.create_user(
+            username='rename_me', password='Correct-Horse-Battery-Staple-123!',
+            first_name='Ana', last_name='Reyes', contact_number='09170001111',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.other = User.objects.create_user(
+            username='already_taken', password='Correct-Horse-Battery-Staple-123!',
+            first_name='Ben', last_name='Cruz', contact_number='09170002222',
+            role=UserRole.BARANGAY_HEALTHWORKER, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _patch(self, payload):
+        return self.client.patch(reverse('profile'), payload, format='json')
+
+    def test_a_username_can_be_changed(self):
+        response = self._patch({'username': 'ana_reyes'})
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.assertEqual(response.json()['username'], 'ana_reyes')
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, 'ana_reyes')
+        self.assertIsNotNone(self.user.username_changed_at)
+        self.assertIsNotNone(response.json()['username_change_available_at'])
+
+    def test_the_username_can_only_change_once_every_30_days(self):
+        self.assertEqual(self._patch({'username': 'ana_reyes'}).status_code, 200)
+
+        blocked = self._patch({'username': 'ana_r'})
+
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn('username', blocked.json())
+        self.assertIn('30 days', ' '.join(blocked.json()['username']))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, 'ana_reyes')
+
+    def test_the_change_is_allowed_again_after_the_cooldown(self):
+        self.assertEqual(self._patch({'username': 'ana_reyes'}).status_code, 200)
+        User.objects.filter(pk=self.user.pk).update(
+            username_changed_at=timezone.now() - timedelta(days=31),
+        )
+        self.user.refresh_from_db()
+
+        response = self._patch({'username': 'ana_r'})
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, 'ana_r')
+
+    def test_a_username_taken_by_someone_else_is_rejected(self):
+        response = self._patch({'username': 'already_taken'})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('username', response.json())
+
+    def test_keeping_the_same_username_is_allowed_while_locked(self):
+        self.assertEqual(self._patch({'username': 'ana_reyes'}).status_code, 200)
+
+        response = self._patch({'username': 'ana_reyes', 'first_name': 'Ana Maria'})
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.assertEqual(response.json()['username'], 'ana_reyes')
+
+    def test_an_invalid_username_is_rejected(self):
+        response = self._patch({'username': 'not allowed spaces'})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('username', response.json())
+

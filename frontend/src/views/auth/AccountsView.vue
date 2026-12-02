@@ -22,7 +22,7 @@
             <option v-for="purok in availablePuroks" :key="purok" :value="purok">{{ purok }}</option>
           </select>
         </label>
-        <button type="button" class="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50" @click="showResidentCreateForm = !showResidentCreateForm">
+        <button type="button" class="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50" @click="toggleResidentForm">
           {{ showResidentCreateForm ? 'Close resident form' : 'Add resident account' }}
         </button>
         <button type="button" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700" @click="showCreateForm = !showCreateForm">
@@ -57,22 +57,40 @@
           <input v-model.trim="newAccount.email" type="email" required class="form-input" />
         </div>
         <div>
+          <label class="mb-1 block text-sm font-medium text-slate-700">Contact number <span class="text-red-600">*</span></label>
+          <input
+            v-model.trim="newAccount.contact_number"
+            type="tel"
+            inputmode="tel"
+            required
+            placeholder="e.g. 09171234567"
+            class="form-input"
+            @input="newAccount.contact_number = sanitizeContactNumber(newAccount.contact_number)"
+          />
+          <p class="mt-1 text-xs text-slate-500">Required — digits only (spaces, +, - and parentheses are allowed). Evacuation centers use this number when this account is the center's contact person.</p>
+        </div>
+        <div>
           <label class="mb-1 block text-sm font-medium text-slate-700">Role</label>
           <select v-model="newAccount.role" required class="form-input">
             <option v-for="role in staffRoles" :key="role" :value="role">{{ role }}</option>
           </select>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">Assigned purok <span class="font-normal text-slate-400">(optional)</span></label>
-          <input v-model.trim="newAccount.assigned_purok" class="form-input" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">Initial status</label>
-          <select v-model="newAccount.status" class="form-input">
-            <option>Active</option>
-            <option>Inactive</option>
+          <label for="staff-purok" class="mb-1 block text-sm font-medium text-slate-700">Assigned purok <span class="text-red-600">*</span></label>
+          <select id="staff-purok" v-model="purokChoice" required class="form-input">
+            <option disabled value="">Select a purok</option>
+            <option v-for="purok in purokOptions" :key="purok" :value="purok">{{ purok }}</option>
+            <option :value="NEW_PUROK">＋ Add a new purok…</option>
           </select>
+          <div v-if="purokChoice === NEW_PUROK" class="mt-2">
+            <label for="staff-new-purok" class="sr-only">New purok</label>
+            <input id="staff-new-purok" v-model="newPurok" required placeholder="e.g. Purok 12" class="form-input" />
+            <p class="mt-1 text-xs text-slate-500">It becomes available for households and other accounts.</p>
+          </div>
         </div>
+        <p class="sm:col-span-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+          New accounts are active when created. You can set an account to inactive later from the list below.
+        </p>
         <fieldset class="sm:col-span-2">
           <legend class="mb-2 text-sm font-medium text-slate-700">Deliver generated credentials</legend>
           <div class="grid gap-3 sm:grid-cols-2">
@@ -104,13 +122,29 @@
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="sm:col-span-2">
           <label for="resident-household" class="mb-1 block text-sm font-medium text-slate-700">Household</label>
+          <input
+            v-model="residentSearch"
+            type="search"
+            placeholder="Search household #, head of family, or purok..."
+            class="mb-2 form-input"
+          />
           <select id="resident-household" v-model="newResident.household_id" required class="form-input">
             <option value="" disabled>Select a household</option>
-            <option v-for="household in availableHouseholds" :key="household.household_id" :value="household.household_id">
-              {{ household.household_number }} — {{ household.head_of_family }}
+            <option v-for="household in filteredResidentCandidates" :key="household.household_id" :value="household.household_id">
+              {{ household.household_number }} — {{ household.head_of_family }} ({{ household.purok }})
             </option>
           </select>
-          <p v-if="availableHouseholds.length === 0" class="mt-1 text-xs text-slate-500">Every household already has a resident account, or no households have been registered.</p>
+          <p v-if="isLoadingCandidates" class="mt-1 text-xs text-slate-500">Loading households…</p>
+          <p v-else-if="residentCandidates.length === 0" class="mt-1 text-xs text-slate-500">
+            Every household already has a resident account. Register a new household first.
+          </p>
+          <p v-else-if="selectedHousehold" class="mt-1 text-xs text-slate-500">
+            Credentials go to the head of the family's email:
+            <span v-if="selectedHousehold.head_email" class="font-medium text-slate-700">{{ selectedHousehold.head_email }}</span>
+            <span v-else class="font-medium text-amber-700">
+              none recorded on this household — add it on the household page first.
+            </span>
+          </p>
         </div>
         <div>
           <span class="mb-1 block text-sm font-medium text-slate-700">Username</span>
@@ -120,16 +154,12 @@
           <p class="mt-1 text-xs text-slate-500">Generated from the household number — no typing, no collisions, and easy to look up later.</p>
         </div>
         <div>
-          <label for="resident-first-name" class="mb-1 block text-sm font-medium text-slate-700">First name</label>
+          <label for="resident-first-name" class="mb-1 block text-sm font-medium text-slate-700">First name <span class="font-normal text-slate-400">(optional)</span></label>
           <input id="resident-first-name" v-model.trim="newResident.first_name" class="form-input" />
         </div>
         <div>
-          <label for="resident-last-name" class="mb-1 block text-sm font-medium text-slate-700">Last name</label>
+          <label for="resident-last-name" class="mb-1 block text-sm font-medium text-slate-700">Last name <span class="font-normal text-slate-400">(optional)</span></label>
           <input id="resident-last-name" v-model.trim="newResident.last_name" class="form-input" />
-        </div>
-        <div class="sm:col-span-2">
-          <label for="resident-email" class="mb-1 block text-sm font-medium text-slate-700">Email <span class="font-normal text-slate-400">(required)</span></label>
-          <input id="resident-email" v-model.trim="newResident.email" type="email" required class="form-input" />
         </div>
         <fieldset class="sm:col-span-2">
           <legend class="mb-2 text-sm font-medium text-slate-700">Deliver generated credentials</legend>
@@ -147,7 +177,7 @@
       </div>
       <p v-if="residentCreateError" class="mt-4 text-sm text-red-600" role="alert">{{ residentCreateError }}</p>
       <div class="mt-5 flex gap-3">
-        <button type="submit" :disabled="isCreatingResident || availableHouseholds.length === 0" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300">
+        <button type="submit" :disabled="isCreatingResident || residentCandidates.length === 0" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300">
           {{ isCreatingResident ? 'Creating...' : 'Create resident account' }}
         </button>
         <button type="button" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200" @click="showResidentCreateForm = false">Cancel</button>
@@ -200,7 +230,8 @@
                 <select
                   :id="`status-${account.user_id}`"
                   :value="account.status"
-                  :disabled="savingStatusId === account.user_id"
+                  :disabled="savingStatusId === account.user_id || account.role === 'Barangay Secretary'"
+                  :title="account.role === 'Barangay Secretary' ? 'The Barangay Secretary account must stay active' : ''"
                   :class="statusClass(account.status)"
                   class="rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait"
                   @change="handleStatusChange(account, $event)"
@@ -273,7 +304,6 @@ const createError = ref('')
 const isCreatingResident = ref(false)
 const residentCreateError = ref('')
 const savingStatusId = ref(null)
-const households = ref([])
 const expandedHouseholdUserId = ref(null)
 const loadingHouseholdUserId = ref(null)
 const householdMembersByUser = ref({})
@@ -281,18 +311,43 @@ const householdMemberErrors = ref({})
 const credentialNotice = ref(null)
 const copyMessage = ref('')
 const barangayName = computed(() => authStore.user?.barangay_name || 'your barangay')
-const staffRoles = ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'Barangay Healthworker']
+// One Barangay Secretary exists per barangay (the account manager), so it is
+// not offered here — and the API rejects creating a second one.
+const staffRoles = ['BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'Barangay Healthworker']
+
+// A contact number is digits, with the separators people actually type. Anything
+// else is dropped as it is typed, so a letter never lands in the field.
+function sanitizeContactNumber(value) {
+  return (value || '').replace(/[^0-9+\-() ]/g, '')
+}
 const newAccount = reactive({
-  username: '', first_name: '', last_name: '', email: '', credential_delivery: 'email',
-  role: 'Barangay Kagawad/Tanod', assigned_purok: '', status: 'Active',
+  username: '', first_name: '', last_name: '', email: '', contact_number: '', credential_delivery: 'email',
+  role: 'Barangay Kagawad/Tanod',
 })
-const newResident = reactive({ household_id: '', first_name: '', last_name: '', email: '', credential_delivery: 'email' })
+
+// Assigned purok is a required choice for every official account.
+const NEW_PUROK = '__new__'
+const puroks = ref([])
+const purokChoice = ref('')
+const newPurok = ref('')
+const purokOptions = computed(() => puroks.value)
+
+// Resident account form: only households that still need an account are listed.
+const residentCandidates = ref([])
+const residentSearch = ref('')
+const isLoadingCandidates = ref(false)
+const newResident = reactive({ household_id: '', first_name: '', last_name: '', credential_delivery: 'email' })
+const filteredResidentCandidates = computed(() => {
+  const term = residentSearch.value.trim().toLowerCase()
+  if (!term) return residentCandidates.value
+  return residentCandidates.value.filter((household) => [household.household_number, household.head_of_family, household.purok]
+    .some((value) => String(value || '').toLowerCase().includes(term)))
+})
 const usernameManuallyEdited = ref(false)
-const selectedHousehold = computed(() => households.value.find((household) => household.household_id === newResident.household_id) || null)
+const selectedHousehold = computed(() => residentCandidates.value.find((household) => household.household_id === newResident.household_id) || null)
 const residentUsername = computed(() => (
   selectedHousehold.value ? residentUsernamePreview(selectedHousehold.value.household_number) : ''
 ))
-const availableHouseholds = computed(() => households.value.filter((household) => !household.has_resident_account))
 const availablePuroks = computed(() => [...new Set(accounts.value.map((account) => account.assigned_purok).filter(Boolean))]
   .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })))
 const filteredAccounts = computed(() => {
@@ -307,16 +362,42 @@ const filteredAccounts = computed(() => {
 
 onMounted(async () => {
   try {
-    const response = await authApi.listBarangayAccounts()
-    accounts.value = response.data
-    const householdResponse = await householdsApi.listHouseholds()
-    households.value = householdResponse.data
+    const [accountsResponse, puroksResponse] = await Promise.all([
+      authApi.listBarangayAccounts(),
+      householdsApi.listPuroks(),
+    ])
+    accounts.value = accountsResponse.data
+    puroks.value = puroksResponse.data
   } catch {
     errorMessage.value = 'Unable to load barangay accounts.'
   } finally {
     isLoading.value = false
   }
 })
+
+async function toggleResidentForm() {
+  if (showResidentCreateForm.value) {
+    showResidentCreateForm.value = false
+    return
+  }
+  showResidentCreateForm.value = true
+  residentCreateError.value = ''
+  residentSearch.value = ''
+  await loadResidentCandidates()
+}
+
+async function loadResidentCandidates() {
+  isLoadingCandidates.value = true
+  try {
+    const response = await householdsApi.listResidentCandidates()
+    residentCandidates.value = response.data
+  } catch {
+    residentCandidates.value = []
+    residentCreateError.value = 'Unable to load households. Please try again.'
+  } finally {
+    isLoadingCandidates.value = false
+  }
+}
 
 // Keep the staff username in step with the name until the Secretary edits it.
 watch(
@@ -337,19 +418,39 @@ function statusClass(status) {
 }
 
 async function handleCreateAccount() {
+  const assignedPurok = purokChoice.value === NEW_PUROK ? newPurok.value.trim() : purokChoice.value
+  if (!assignedPurok) {
+    createError.value = 'Choose the purok this account is assigned to.'
+    return
+  }
+  if (!newAccount.email || !newAccount.email.trim()) {
+    createError.value = 'Email is required when creating an account.'
+    return
+  }
+  if (!newAccount.credential_delivery) {
+    createError.value = 'Please select how to deliver credentials (email or screen).'
+    return
+  }
   isCreating.value = true
   createError.value = ''
   try {
-    const response = await authApi.createBarangayAccount({ ...newAccount })
+    // Status is not sent: a new account is always active, and can be set to
+    // inactive later from the list.
+    const response = await authApi.createBarangayAccount({ ...newAccount, assigned_purok: assignedPurok })
     showCredentialNotice(response.data)
     const account = { ...response.data }
     delete account.temporary_password
     accounts.value.push(account)
+    if (!puroks.value.includes(assignedPurok)) {
+      puroks.value = [...puroks.value, assignedPurok].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    }
     usernameManuallyEdited.value = false
     Object.assign(newAccount, {
-      username: '', first_name: '', last_name: '', email: '', credential_delivery: 'email',
-      role: 'Barangay Kagawad/Tanod', assigned_purok: '', status: 'Active',
+      username: '', first_name: '', last_name: '', email: '', contact_number: '', credential_delivery: 'email',
+      role: 'Barangay Kagawad/Tanod',
     })
+    purokChoice.value = ''
+    newPurok.value = ''
     showCreateForm.value = false
   } catch (error) {
     const data = error.response?.data
@@ -360,18 +461,28 @@ async function handleCreateAccount() {
 }
 
 async function handleCreateResidentAccount() {
+  if (!newResident.household_id) {
+    residentCreateError.value = 'Choose the household this resident belongs to.'
+    return
+  }
+  if (!newResident.credential_delivery) {
+    residentCreateError.value = 'Please select how to deliver credentials (email or screen).'
+    return
+  }
   isCreatingResident.value = true
   residentCreateError.value = ''
   try {
+    // No email is sent: the account uses the head of the family's email, which
+    // is also where the credentials go.
     const response = await authApi.createResidentAccount({ ...newResident })
     showCredentialNotice(response.data)
     const account = { ...response.data }
     delete account.temporary_password
     accounts.value.push(account)
-    households.value = households.value.map((household) => household.household_id === newResident.household_id
-      ? { ...household, has_resident_account: true }
-      : household)
-    Object.assign(newResident, { household_id: '', first_name: '', last_name: '', email: '', credential_delivery: 'email' })
+    residentCandidates.value = residentCandidates.value.filter(
+      (household) => household.household_id !== newResident.household_id,
+    )
+    Object.assign(newResident, { household_id: '', first_name: '', last_name: '', credential_delivery: 'email' })
     showResidentCreateForm.value = false
   } catch (error) {
     const data = error.response?.data

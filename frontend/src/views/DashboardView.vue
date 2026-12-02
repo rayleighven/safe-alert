@@ -55,9 +55,9 @@
       </div>
     </header>
 
-    <!-- Urgent Advisory / Broadcast Alert Banner -->
+    <!-- Urgent Advisory Banner -->
     <section
-      v-if="urgentAnnouncement || pendingBroadcasts.length"
+      v-if="urgentAnnouncement"
       class="flex flex-col gap-4 rounded-2xl border-l-4 border-l-amber-500 border border-amber-200/90 bg-gradient-to-r from-amber-50/90 via-amber-50/40 to-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 shadow-xs"
       aria-label="Important system updates"
     >
@@ -70,24 +70,12 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="inline-flex items-center rounded-md bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">Advisory Active</span>
-            <p v-if="urgentAnnouncement" class="font-bold text-amber-950 text-sm sm:text-base">{{ urgentAnnouncement.title }}</p>
-            <p v-else class="font-bold text-amber-950 text-sm sm:text-base">SMS broadcast awaiting authorization</p>
+            <p class="font-bold text-amber-950 text-sm sm:text-base">{{ urgentAnnouncement.title }}</p>
           </div>
-          <p v-if="urgentAnnouncement" class="mt-1 line-clamp-2 text-xs sm:text-sm text-amber-900 leading-relaxed">{{ urgentAnnouncement.body }}</p>
-          <p v-else class="mt-1 text-xs sm:text-sm text-amber-900 leading-relaxed">{{ pendingBroadcasts.length }} staged broadcast(s) are waiting for the BDRRMC Chairperson.</p>
-          <p v-if="urgentAnnouncement && pendingBroadcasts.length" class="mt-1.5 text-xs font-medium text-amber-800">{{ pendingBroadcasts.length }} SMS broadcast(s) also await authorization.</p>
+          <p class="mt-1 line-clamp-2 text-xs sm:text-sm text-amber-900 leading-relaxed">{{ urgentAnnouncement.body }}</p>
         </div>
       </div>
       <router-link
-        v-if="canAuthorizeSms && pendingBroadcasts.length"
-        to="/sms-notifications"
-        class="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-      >
-        <span>Review authorization queue</span>
-        <span aria-hidden="true">→</span>
-      </router-link>
-      <router-link
-        v-else
         to="/announcements"
         class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950 shadow-xs transition-colors hover:bg-amber-50"
       >
@@ -95,12 +83,17 @@
       </router-link>
     </section>
 
-    <!-- 4 Key Readiness Metrics Cards -->
+    <!-- 4 Key Readiness Metrics Cards (each opens the matching page) -->
     <section class="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4" aria-label="Readiness metrics">
-      <article
+      <component
+        :is="metric.to ? RouterLink : 'article'"
         v-for="metric in metrics"
         :key="metric.label"
-        class="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card transition-all duration-200 hover:border-slate-300 hover:shadow-card-hover"
+        :to="metric.to || undefined"
+        class="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card transition-all duration-200"
+        :class="metric.to
+          ? 'cursor-pointer hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-card-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600'
+          : 'hover:border-slate-300 hover:shadow-card-hover'"
       >
         <div class="flex items-start justify-between gap-3">
           <p class="text-xs font-bold uppercase tracking-wider text-slate-500">{{ metric.label }}</p>
@@ -112,7 +105,10 @@
         </div>
         <p class="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums">{{ metric.value }}</p>
         <p class="mt-1.5 text-xs font-medium text-slate-500">{{ metric.detail }}</p>
-      </article>
+        <p v-if="metric.to" class="mt-auto inline-flex items-center gap-1 pt-3 text-xs font-bold text-blue-700 transition-colors group-hover:text-blue-800">
+          View <span aria-hidden="true">→</span>
+        </p>
+      </component>
     </section>
 
     <p v-if="loadWarning" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900" role="status">
@@ -389,36 +385,39 @@
           </div>
         </article>
 
-        <!-- Awaiting Authorization Queue -->
+        <!-- Recent SMS Broadcasts -->
         <article v-if="hasSmsAccess" class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-card">
           <div class="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
-              <h2 class="text-base font-bold text-slate-900">Awaiting authorization</h2>
-              <p class="mt-0.5 text-xs text-slate-500">Staged SMS broadcasts awaiting sign-off</p>
+              <h2 class="text-base font-bold text-slate-900">Recent SMS broadcasts</h2>
+              <p class="mt-0.5 text-xs text-slate-500">Latest emergency texts sent to this barangay</p>
             </div>
-            <span class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-              {{ pendingBroadcasts.length }} pending
+            <span class="inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-900">
+              {{ smsNotifications.length }} total
             </span>
           </div>
 
-          <div v-if="pendingBroadcasts.length" class="mt-4 space-y-3">
+          <div v-if="recentBroadcasts.length" class="mt-4 space-y-3">
             <div
-              v-for="broadcast in pendingBroadcasts.slice(0, 3)"
+              v-for="broadcast in recentBroadcasts"
               :key="broadcast.sms_id"
               class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5"
             >
               <p class="text-xs sm:text-sm font-semibold text-slate-900">{{ broadcast.subject }}</p>
-              <p class="mt-1 text-[11px] text-slate-500 font-medium">{{ broadcast.recipient_type }} · Staged {{ relativeTime(broadcast.created_at) }}</p>
+              <p class="mt-1 text-[11px] text-slate-500 font-medium">
+                {{ broadcast.recipient_type }} · {{ broadcast.sent_at ? 'Sent' : 'Created' }} {{ relativeTime(broadcast.sent_at || broadcast.created_at) }} ·
+                <span class="font-bold text-emerald-700">{{ broadcast.sent_count }} delivered</span> of {{ broadcast.total_recipients }}
+              </p>
               <router-link
                 to="/sms-notifications"
                 class="mt-3 inline-flex min-h-8 items-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
               >
-                {{ canAuthorizeSms ? 'Review and authorize' : 'Review broadcast' }}
+                Open broadcast
               </router-link>
             </div>
           </div>
           <p v-else class="mt-4 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
-            No emergency broadcasts are currently awaiting authorization.
+            No SMS broadcasts have been sent yet.
           </p>
         </article>
       </div>
@@ -592,7 +591,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as householdsApi from '@/services/householdsApi'
 import * as evacuationCentersApi from '@/services/evacuationCentersApi'
@@ -616,7 +615,7 @@ const isLoading = ref(true)
 const role = computed(() => authStore.user?.role)
 const roleDescriptions = {
   'Barangay Secretary': 'Coordinate barangay readiness, household records, and emergency updates.',
-  'BDRRMC Chairperson': 'Review response information and authorize staged emergency broadcasts.',
+  'BDRRMC Chairperson': 'Keep evacuation centers and hazard maps current, publish advisories, and send emergency SMS broadcasts.',
   'MDRRMO Officer': 'Monitor municipal-level readiness information across both barangays.',
   'Barangay Kagawad/Tanod': 'Review field assessments and evacuation center readiness.',
   'Barangay Healthworker': 'Review household vulnerability information for your assigned purok.',
@@ -638,8 +637,8 @@ const canViewVulnerabilityDetails = computed(() => [
   'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer',
 ].includes(role.value))
 const hasSmsAccess = computed(() => role.value !== 'Resident')
-const canAuthorizeSms = computed(() => role.value === 'BDRRMC Chairperson')
-const canManageAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer'].includes(role.value))
+const canSendSms = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'Barangay Healthworker'].includes(role.value))
+const canManageAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer', 'BDRRMC Chairperson'].includes(role.value))
 const canViewReports = computed(() => [
   'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident',
 ].includes(role.value))
@@ -675,6 +674,8 @@ const deliveryStats = computed(() => {
 const metrics = computed(() => [
   {
     label: 'Households encoded',
+    // Each metric opens the page it summarises.
+    to: canViewHouseholds.value ? { name: 'households' } : null,
     value: canViewHouseholds.value ? formatNumber(householdCount.value) : '—',
     detail: canViewHouseholds.value ? `${formatNumber(assessedHouseholdCount.value)} classified by CART` : 'Not available for this role',
     iconClass: 'bg-blue-50 text-blue-600 ring-blue-100',
@@ -682,6 +683,7 @@ const metrics = computed(() => [
   },
   {
     label: 'High-priority households',
+    to: canViewHouseholds.value ? { name: 'households', query: { priority: 'High' } } : null,
     value: canViewHouseholds.value ? formatNumber(priorityCounts.value.High) : '—',
     detail: canViewHouseholds.value ? `${householdCount.value ? ((priorityCounts.value.High / householdCount.value) * 100).toFixed(1) : 0}% of encoded households` : 'Not available for this role',
     iconClass: 'bg-red-50 text-red-600 ring-red-100',
@@ -689,6 +691,7 @@ const metrics = computed(() => [
   },
   {
     label: 'Evacuation capacity used',
+    to: { name: 'evacuation-centers' },
     value: capacityUsed.value === null ? '—' : `${capacityUsed.value}%`,
     detail: totalCapacity.value ? `${formatNumber(occupiedCapacity.value)} of ${formatNumber(totalCapacity.value)} places occupied` : `${activeCenters.value} active center(s) · capacity not recorded`,
     iconClass: 'bg-amber-50 text-amber-700 ring-amber-100',
@@ -696,6 +699,7 @@ const metrics = computed(() => [
   },
   {
     label: 'SMS delivery rate',
+    to: hasSmsAccess.value ? { name: 'sms-notifications' } : null,
     value: hasSmsAccess.value && deliveryStats.value.rate !== null ? `${deliveryStats.value.rate}%` : '—',
     detail: hasSmsAccess.value ? `${deliveryStats.value.delivered} delivered · ${deliveryStats.value.failed} failed${deliveryStats.value.simulated ? ` · ${deliveryStats.value.simulated} simulated` : ''}` : 'Not available for this role',
     iconClass: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
@@ -739,7 +743,7 @@ const urgentAnnouncement = computed(() => announcements.value.find((announcement
   const notExpired = !announcement.expires_at || new Date(announcement.expires_at) > new Date()
   return urgent && notExpired
 }) || null)
-const pendingBroadcasts = computed(() => smsNotifications.value.filter((notification) => notification.status === 'Pending'))
+const recentBroadcasts = computed(() => smsNotifications.value.slice(0, 3))
 const recentUpdates = computed(() => [
   ...announcements.value.map((announcement) => ({
     id: `announcement-${announcement.announcement_id}`,
@@ -763,8 +767,7 @@ const quickActions = computed(() => {
   const actions = []
   if (canCreateHousehold.value) actions.push({ label: 'Add household', to: '/households/new', icon: 'HH', iconClass: 'bg-blue-50 text-blue-700 ring-blue-100' })
   if (canManageAnnouncements.value) actions.push({ label: 'Post announcement', to: '/announcements/new', icon: 'AN', iconClass: 'bg-amber-50 text-amber-700 ring-amber-100' })
-  if (role.value === 'Barangay Secretary') actions.push({ label: 'Stage SMS alert', to: '/sms-notifications', icon: 'SMS', iconClass: 'bg-cyan-50 text-cyan-800 ring-cyan-100' })
-  if (canAuthorizeSms.value) actions.push({ label: 'Authorize SMS', to: '/sms-notifications', icon: 'OK', iconClass: 'bg-emerald-50 text-emerald-700 ring-emerald-100' })
+  if (canSendSms.value) actions.push({ label: 'Send SMS alert', to: '/sms-notifications', icon: 'SMS', iconClass: 'bg-cyan-50 text-cyan-800 ring-cyan-100' })
   if (role.value === 'Barangay Kagawad/Tanod') actions.push({ label: 'Update center occupancy', to: '/evacuation-centers', icon: 'EC', iconClass: 'bg-orange-50 text-orange-700 ring-orange-100' })
   if (role.value === 'Barangay Secretary') actions.push({ label: 'Manage accounts', to: '/accounts', icon: 'UA', iconClass: 'bg-blue-50 text-blue-700 ring-blue-100' })
   if (canViewReports.value) actions.push({ label: 'Generate reports', to: '/reports', icon: 'PDF', iconClass: 'bg-slate-100 text-slate-700 ring-slate-200' })

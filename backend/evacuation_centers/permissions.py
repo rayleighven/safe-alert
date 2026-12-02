@@ -3,6 +3,9 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 from core.choices import UserRole
 
 CENTER_KAGAWAD_ALLOWED_FIELDS = {'capacity', 'current_occupancy', 'status'}
+# Creating and editing a center is the BDRRMC Chairperson's job too; archiving
+# stays with the Barangay Secretary.
+CENTER_MANAGE_ACTIONS = {'create', 'update', 'partial_update'}
 
 
 class EvacuationCenterPermission(BasePermission):
@@ -13,7 +16,10 @@ class EvacuationCenterPermission(BasePermission):
       view) — matches "field validation, evacuation center management" from
       the actor list without giving Kagawad the ability to create/archive
       centers outright.
-    - BDRRMC Chairperson, Barangay Healthworker: read-only.
+    - BDRRMC Chairperson: can create and edit centers in their own barangay
+      (keeping shelters current is part of chairing the DRRM committee);
+      archiving stays with the Secretary.
+    - Barangay Healthworker: read-only.
     - MDRRMO Officer: read-only, both barangays (queryset-level).
     - Resident: read-only, own barangay only — this is the "public info" a
       resident can see (per the standing barangay-scoping rule, own barangay
@@ -29,6 +35,9 @@ class EvacuationCenterPermission(BasePermission):
 
         if request.user.role == UserRole.BARANGAY_SECRETARY:
             return True
+
+        if request.user.role == UserRole.BDRRMC_CHAIRPERSON:
+            return getattr(view, 'action', None) in CENTER_MANAGE_ACTIONS
 
         if request.user.role == UserRole.BARANGAY_KAGAWAD_TANOD:
             return getattr(view, 'action', None) in ['update', 'partial_update']

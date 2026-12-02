@@ -31,6 +31,7 @@
               <option value="Storm Surge">Storm Surge</option>
               <option value="Landslide">Landslide</option>
               <option value="Earthquake">Earthquake</option>
+              <option value="Other">Other</option>
             </select>
           </div>
           <div>

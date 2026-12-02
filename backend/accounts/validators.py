@@ -1,0 +1,70 @@
+"""Validation for the person-name fields on every profile and account form.
+
+A person's first and last name cannot be blank, and cannot contain digits or
+symbols — only letters, with the punctuation real names use (space, hyphen,
+apostrophe, period). Kept in one place so the self-service profile form and the
+Barangay Secretary's account forms all enforce exactly the same rule for every
+role.
+"""
+
+import re
+
+from rest_framework import serializers
+
+# Letters (including the Spanish/Filipino accents used in local names) plus the
+# punctuation real names carry.
+NAME_PATTERN = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿÑñ'’.\- ]+$")
+MAX_NAME_LENGTH = 150
+
+_EMPTY = '{label} cannot be empty.'
+_NUMBERS = '{label} cannot contain numbers.'
+_FORMAT = '{label} may only contain letters, spaces, hyphens, apostrophes and periods.'
+_TOO_LONG = '{label} must be {limit} characters or fewer.'
+
+
+def clean_person_name(value, label='Name'):
+    """Reject digits and symbols, but let a blank value through.
+
+    For optional fields (an account may be created without a name): the caller
+    decides whether a blank is acceptable.
+    """
+    text = (value or '').strip()
+    if not text:
+        return ''
+    if any(character.isdigit() for character in text):
+        raise serializers.ValidationError(_NUMBERS.format(label=label))
+    if not NAME_PATTERN.match(text):
+        raise serializers.ValidationError(_FORMAT.format(label=label))
+    if len(text) > MAX_NAME_LENGTH:
+        raise serializers.ValidationError(_TOO_LONG.format(label=label, limit=MAX_NAME_LENGTH))
+    return text
+
+
+def validate_person_name(value, label='Name'):
+    """Require a non-blank name made of letters only."""
+    text = clean_person_name(value, label)
+    if not text:
+        raise serializers.ValidationError(_EMPTY.format(label=label))
+    return text
+
+
+# Philippine mobile numbers, with the separators people actually type.
+PHONE_PATTERN = re.compile(r'^[0-9+\-() ]{7,20}$')
+
+
+def clean_contact_number(value, label='Contact number'):
+    """Reject anything that is not a plausible phone number; blank stays blank.
+
+    Staff accounts carry the number that evacuation centers reuse as their
+    contact number, so it is validated in one place for every form.
+    """
+    text = (value or '').strip()
+    if not text:
+        return ''
+    if not PHONE_PATTERN.match(text):
+        raise serializers.ValidationError(
+            f'{label} may only contain digits, spaces, hyphens, parentheses or a leading +.'
+        )
+    if len(re.sub(r'\D', '', text)) < 7:
+        raise serializers.ValidationError(f'{label} must contain at least 7 digits.')
+    return text

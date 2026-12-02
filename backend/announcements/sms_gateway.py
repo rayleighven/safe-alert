@@ -16,7 +16,7 @@ Real API reference (https://semaphore.co/docs):
 
 DRY RUN MODE (settings.SMS_DRY_RUN, default True): no HTTP call is made at
 all. Nothing gets sent, nothing gets spent. This lets Dawn test the full
-staging -> authorization -> send workflow end-to-end with zero cost and
+broadcast -> send workflow end-to-end with zero cost and
 zero credentials. Once she has a real SEMAPHORE_API_KEY, flipping
 SMS_DRY_RUN=False in .env is the ONLY change needed to go live — no code
 change, no redeploy of logic.

@@ -30,24 +30,58 @@
         </div>
       </div>
 
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1" for="profile-username">Username</label>
+        <input
+          id="profile-username"
+          v-model.trim="form.username"
+          type="text"
+          required
+          autocomplete="username"
+          :disabled="isUsernameLocked"
+          class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+          @input="form.username = sanitizeUsername(form.username)"
+        />
+        <p v-if="isUsernameLocked" class="mt-1 text-xs text-amber-700">
+          You changed your username on {{ formatDate(usernameChangedAt) }}. You can change it again on
+          {{ formatDate(usernameChangeAvailableAt) }} (once every 30 days).
+        </p>
+        <p v-else class="mt-1 text-xs text-slate-500">
+          This is what you sign in with. You can change it once every 30 days.
+        </p>
+      </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">First Name</label>
+          <label class="block text-sm font-medium text-slate-700 mb-1" for="profile-first-name">First Name</label>
           <input
+            id="profile-first-name"
             v-model="form.first_name"
             type="text"
+            required
+            autocomplete="given-name"
+            pattern="[A-Za-zÀ-ÖØ-öø-ÿÑñ'.\- ]+"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            @input="form.first_name = sanitizeName(form.first_name)"
           />
         </div>
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Last Name</label>
+          <label class="block text-sm font-medium text-slate-700 mb-1" for="profile-last-name">Last Name</label>
           <input
+            id="profile-last-name"
             v-model="form.last_name"
             type="text"
+            required
+            autocomplete="family-name"
+            pattern="[A-Za-zÀ-ÖØ-öø-ÿÑñ'.\- ]+"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            @input="form.last_name = sanitizeName(form.last_name)"
           />
         </div>
       </div>
+      <p class="text-xs text-slate-500">
+        First and last name are required and can only contain letters, spaces, hyphens, apostrophes and periods.
+      </p>
  
       <div>
         <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
@@ -58,6 +92,24 @@
         />
       </div>
  
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1" for="profile-contact-number">Contact Number <span class="text-red-600">*</span></label>
+        <input
+          id="profile-contact-number"
+          v-model="form.contact_number"
+          type="tel"
+          inputmode="tel"
+          required
+          autocomplete="tel"
+          placeholder="e.g. 09171234567"
+          class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          @input="form.contact_number = sanitizeContactNumber(form.contact_number)"
+        />
+        <p class="mt-1 text-xs text-slate-500">
+          Required — digits only (spaces, +, - and parentheses are allowed). Evacuation centers use this number when your account is chosen as the center's contact person.
+        </p>
+      </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm text-slate-500">
         <div>
           <span class="block font-medium text-slate-700">Role</span>
@@ -196,7 +248,13 @@ const showCurrentPassword = ref(false)
 const showNewPassword = ref(false)
  
 const profile = reactive({ role: '', status: '' })
-const form = reactive({ first_name: '', last_name: '', email: '' })
+const form = reactive({ username: '', first_name: '', last_name: '', email: '', contact_number: '' })
+// A username can be changed once every 30 days; the server decides when.
+const usernameChangedAt = ref(null)
+const usernameChangeAvailableAt = ref(null)
+const isUsernameLocked = computed(
+  () => Boolean(usernameChangeAvailableAt.value) && new Date(usernameChangeAvailableAt.value) > new Date(),
+)
 const passwordForm = reactive({ current_password: '', new_password: '', confirm_password: '' })
 
 const initials = computed(() => `${form.first_name?.[0] || ''}${form.last_name?.[0] || ''}`.toUpperCase() || 'U')
@@ -218,34 +276,91 @@ onMounted(async () => {
   try {
     const data = await authStore.fetchProfile()
     Object.assign(profile, data)
+    form.username = data.username
+    usernameChangedAt.value = data.username_changed_at || null
+    usernameChangeAvailableAt.value = data.username_change_available_at || null
     form.first_name = data.first_name
     form.last_name = data.last_name
     form.email = data.email
+    form.contact_number = data.contact_number || ''
     avatarPreview.value = data.avatar || ''
   } finally {
     isLoading.value = false
   }
 })
  
+const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿÑñ'’.\- ]+$/
+
+// Drop anything that cannot be part of a name as the user types, so a digit
+// never lands in the field in the first place.
+function sanitizeName(value) {
+  return (value || '').replace(/[^A-Za-zÀ-ÖØ-öø-ÿÑñ'’.\- ]/g, '')
+}
+
+// A contact number is digits plus the separators people type; letters and
+// other symbols are dropped as they are entered.
+function sanitizeContactNumber(value) {
+  return (value || '').replace(/[^0-9+\-() ]/g, '')
+}
+
+// Django usernames: letters, digits and @ . + - _ only.
+function sanitizeUsername(value) {
+  return (value || '').replace(/[^A-Za-z0-9@.+\-_]/g, '')
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+function nameError(value, label) {
+  const text = (value || '').trim()
+  if (!text) return `${label} cannot be empty.`
+  if (/\d/.test(text)) return `${label} cannot contain numbers.`
+  if (!NAME_PATTERN.test(text)) return `${label} may only contain letters, spaces, hyphens, apostrophes and periods.`
+  return ''
+}
+
 async function handleSave() {
-  isSaving.value = true
   saveMessage.value = ''
+  const validationError = nameError(form.first_name, 'First name') || nameError(form.last_name, 'Last name')
+  if (validationError) {
+    saveSuccess.value = false
+    saveMessage.value = validationError
+    return
+  }
+  if (!(form.contact_number || '').trim()) {
+    saveSuccess.value = false
+    saveMessage.value = 'Contact number is required.'
+    return
+  }
+
+  isSaving.value = true
   try {
     const payload = new FormData()
-    payload.append('first_name', form.first_name || '')
-    payload.append('last_name', form.last_name || '')
-    payload.append('email', form.email || '')
+    payload.append('username', form.username.trim())
+    payload.append('first_name', form.first_name.trim())
+    payload.append('last_name', form.last_name.trim())
+    payload.append('email', (form.email || '').trim())
+    payload.append('contact_number', (form.contact_number || '').trim())
     if (avatarFile.value) payload.append('avatar', avatarFile.value)
     const response = await authApi.updateProfile(payload)
     avatarPreview.value = response.data.avatar || avatarPreview.value
     authStore.user = { ...authStore.user, ...response.data }
     localStorage.setItem('safe_alert_user', JSON.stringify(authStore.user))
+    usernameChangedAt.value = response.data.username_changed_at || usernameChangedAt.value
+    usernameChangeAvailableAt.value = response.data.username_change_available_at || usernameChangeAvailableAt.value
     avatarFile.value = null
     saveSuccess.value = true
     saveMessage.value = 'Profile updated successfully.'
   } catch (error) {
+    const data = error.response?.data
     saveSuccess.value = false
-    saveMessage.value = 'Failed to update profile. Please check your input.'
+    saveMessage.value = data
+      ? Object.entries(data)
+          .map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join(', ') : messages}`)
+          .join(' | ')
+      : 'Failed to update profile. Please check your input.'
   } finally {
     isSaving.value = false
   }

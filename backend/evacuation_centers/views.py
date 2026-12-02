@@ -1,3 +1,5 @@
+import uuid
+
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.utils import timezone
@@ -6,9 +8,10 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from core.choices import AuditAction, EntryStatus, UserRole
+from core.choices import AuditAction, EntryStatus, UserRole, UserStatus
 from core.models import Disaster
 from core.utils import write_audit_log
+from accounts.models import User
 from accounts.permissions import IsBarangaySecretary
 
 from .models import EvacuationCenter, EvacuationRecord
@@ -44,14 +47,50 @@ class EvacuationCenterViewSet(viewsets.ModelViewSet):
         write_audit_log(user=request.user, action=AuditAction.RESTORE, table_affected='evacuation_centers', record_id=center.center_id, request=request)
         return Response(self.get_serializer(center).data, status=status.HTTP_200_OK)
 
+    @action(detail=False, methods=['get'], url_path='contact-candidates')
+    def contact_candidates(self, request):
+        """Barangay staff accounts, for the center form's contact-person dropdown."""
+        qs = (
+            User.objects
+            .filter(status=UserStatus.ACTIVE)
+            .exclude(role=UserRole.RESIDENT)
+            .order_by('role', 'first_name', 'last_name')
+        )
+        if request.user.role == UserRole.MDRRMO_OFFICER:
+            qs = self._scope_to_requested_barangay(qs)
+        else:
+            qs = qs.filter(barangay=request.user.barangay)
+        return Response([
+            {
+                'user_id': str(user.user_id),
+                'full_name': f'{user.first_name} {user.last_name}'.strip() or user.username,
+                'role': user.role,
+                'contact_number': user.contact_number or '',
+            }
+            for user in qs
+        ])
+
     def get_queryset(self):
         user = self.request.user
         qs = EvacuationCenter.objects.filter(is_archived=False).order_by('name')
         if user.role == UserRole.MDRRMO_OFFICER:
-            return qs  # sees both barangays
+            # The MDRRMO Officer covers both barangays; the list asks which one
+            # to open before showing any centers.
+            return self._scope_to_requested_barangay(qs)
         # Everyone else — including Resident, per the standing barangay-scoping
         # rule — sees only their own account's barangay, no picker involved.
         return qs.filter(barangay=user.barangay)
+
+    def _scope_to_requested_barangay(self, qs):
+        """Narrow the list to one barangay. Only the MDRRMO Officer gets this choice."""
+        requested = self.request.query_params.get('barangay')
+        if not requested:
+            return qs
+        try:
+            barangay_id = uuid.UUID(str(requested))
+        except (ValueError, AttributeError, TypeError):
+            raise ValidationError({'barangay': ['That is not a valid barangay id.']})
+        return qs.filter(barangay_id=barangay_id)
 
     def _enforce_kagawad_field_restriction(self, request):
         if request.user.role == UserRole.BARANGAY_KAGAWAD_TANOD:

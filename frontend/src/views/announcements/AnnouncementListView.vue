@@ -95,6 +95,7 @@
               Edit
             </router-link>
             <button
+              v-if="canArchiveAnnouncements"
               type="button"
               class="font-semibold text-red-600 hover:text-red-800 transition-colors"
               @click="handleArchive(a.announcement_id)"
@@ -118,7 +119,9 @@ const authStore = useAuthStore()
 const announcements = ref([])
 const isLoading = ref(true)
 
-const canManageAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer'].includes(authStore.user?.role))
+const canManageAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer', 'BDRRMC Chairperson'].includes(authStore.user?.role))
+// Archiving stays with the Secretary/MDRRMO; the Chairperson can publish and edit.
+const canArchiveAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer'].includes(authStore.user?.role))
 
 function categoryBadgeClass(category) {
   if (category === 'Emergency') return 'bg-red-100 text-red-800'

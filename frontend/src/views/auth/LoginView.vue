@@ -140,7 +140,7 @@
           <button type="button" class="min-h-10 rounded-lg px-2 text-sm font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-300" aria-label="Close password recovery" @click="closePasswordRecovery">Close</button>
         </div>
         <form v-if="recoveryStep === 'request'" class="mt-5" @submit.prevent="requestRecoveryCode">
-          <p class="text-sm leading-6 text-slate-600">Enter the email address registered to your account. If it matches an active account, we’ll send a six-digit code.</p>
+          <p class="text-sm leading-6 text-slate-600">Enter the email address registered to your account. We'll email you a six-digit reset code.</p>
           <label for="recovery-email" class="mt-4 block text-sm font-semibold text-slate-700">Email address</label>
           <input id="recovery-email" v-model.trim="recoveryEmail" type="email" required autocomplete="email" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
           <p v-if="recoveryError" class="mt-3 text-sm font-medium text-red-700" role="alert">{{ recoveryError }}</p>
@@ -322,8 +322,13 @@ async function requestRecoveryCode() {
     const response = await authApi.requestPasswordReset(recoveryEmail.value)
     recoveryMessage.value = response.data.detail
     recoveryStep.value = 'confirm'
-  } catch {
-    recoveryError.value = 'We could not process that request. Please try again shortly.'
+  } catch (error) {
+    // The server rejects addresses that have no account, so show its reason
+    // (unknown email, inactive account, delivery failure) instead of a generic one.
+    const data = error.response?.data
+    recoveryError.value = data
+      ? Object.values(data).flat().join(' ')
+      : 'We could not process that request. Please try again shortly.'
   } finally {
     recoveryLoading.value = false
   }

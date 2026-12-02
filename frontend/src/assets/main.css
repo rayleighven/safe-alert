@@ -55,6 +55,16 @@
   outline-offset: 2px;
 }
 
+/* The password fields carry their own show/hide button. Edge (and IE) draw a
+   second, native reveal control inside the input, which showed up as two eyes
+   side by side — hide the browser's one. */
+input[type='password']::-ms-reveal,
+input[type='password']::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

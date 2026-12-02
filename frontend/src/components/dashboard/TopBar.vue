@@ -79,7 +79,7 @@
           >
             <div class="border-b border-slate-100 px-3.5 py-2">
               <p class="text-xs font-bold text-slate-800">{{ displayName }}</p>
-              <p class="text-[11px] text-slate-500">{{ authStore.user?.email || authStore.user?.role }}</p>
+              <p class="text-[11px] text-slate-500">{{ authStore.user?.username || authStore.user?.role }}</p>
             </div>
             <div class="flex flex-col py-1 text-xs">
               <router-link to="/profile" class="menu-link flex items-center gap-2" @click="closeProfileMenu">

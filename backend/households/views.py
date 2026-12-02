@@ -1,26 +1,81 @@
 # backend/households/views.py
+import re
+import uuid
+
+from django.db import transaction
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from accounts.models import User
+from accounts.permissions import IsBarangayHealthworker, IsBarangaySecretary
 from core.choices import AuditAction, UserRole
+from core.models import Barangay
 from core.utils import write_audit_log
-from accounts.permissions import IsBarangaySecretary
 
+from . import rbi_import
 from .models import Household, HouseholdMember, VulnerabilityIndicator
+from .numbers import next_household_number
 from .permissions import HouseholdPermission, VulnerabilityIndicatorPermission
 from .serializers import (
+    HEALTH_FLAG_FIELDS,
     HouseholdDetailSerializer,
     HouseholdListSerializer,
     HouseholdMemberSerializer,
     VulnerabilityIndicatorSerializer,
 )
+from .xlsx_reader import SpreadsheetError, read_spreadsheet
 
 BHW_ALLOWED_FIELDS = {'has_senior_citizen', 'has_pwd', 'has_pregnant_member', 'has_child'}
+
+
+def _submitted_fields(request):
+    """The field names a client sent, for field-level write restrictions."""
+    data = getattr(request, 'data', None)
+    return set(data.keys()) if data is not None else set()
+
+
+def _reject_flag_input(request, message):
+    flagged = _submitted_fields(request) & set(HEALTH_FLAG_FIELDS)
+    if flagged:
+        raise ValidationError({field: message for field in sorted(flagged)})
+
+
+HEAD_RELATIONSHIPS = {'head', 'head of family', 'household head', 'head of household'}
+
+
+def _sync_household_contact(member):
+    """The head of the family's number is the household's SMS contact."""
+    if (member.relationship or '').strip().lower() not in HEAD_RELATIONSHIPS:
+        return
+    contact = (member.contact_number or '').strip()
+    household = member.household
+    if household.contact_number != contact:
+        household.contact_number = contact
+        household.save(update_fields=['contact_number', 'updated_at'])
+
+
+def _seed_age_flags(member):
+    """Senior citizen / child follow from the birth date; PWD and pregnant do not."""
+    if not member.age and member.birth_date:
+        member.age = HouseholdMember.age_on(member.birth_date)
+    derived = {'is_senior_citizen': member.age >= 60, 'is_child': member.age < 18}
+    changed = {field: value for field, value in derived.items() if getattr(member, field) != value}
+    if changed:
+        for field, value in changed.items():
+            setattr(member, field, value)
+        member.save(update_fields=[*changed, 'updated_at'])
+
+
+def _purok_sort_key(purok):
+    """Sort 'Purok 2' before 'Purok 10' instead of alphabetically."""
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r'(\d+)', purok or '')]
 
 
 def _verify_nested_household_access(request, household_pk):
@@ -44,13 +99,76 @@ def _verify_nested_household_access(request, household_pk):
         raise PermissionDenied('You do not have access to this household.')
 
 
+class HouseholdPagination(PageNumberPagination):
+    """50 households per page, but only when the client asks for a page.
+
+    Requests that predate pagination (the dashboards load the full list to build
+    their summaries) keep receiving the plain list, so their behaviour is
+    unchanged. The household records page sends ``page``/``page_size`` and gets
+    the usual DRF ``count``/``next``/``previous``/``results`` envelope.
+    """
+
+    page_size = 50
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
 class HouseholdViewSet(viewsets.ModelViewSet):
     permission_classes = [HouseholdPermission]
+    pagination_class = HouseholdPagination
 
     def get_permissions(self):
-        if self.action in ['archived', 'restore']:
+        if self.action in ['archived', 'restore', 'import_rbi', 'resident_candidates']:
             return [IsBarangaySecretary()]
         return super().get_permissions()
+
+    @action(detail=False, methods=['post'], url_path='import-rbi', parser_classes=[MultiPartParser, FormParser])
+    def import_rbi(self, request):
+        """Read a barangay's RBI workbook and create its households.
+
+        Send ``file`` as multipart form data. The request is a dry run unless
+        ``commit`` is true: a dry run parses the workbook and returns exactly
+        what would be created (with every row it could not read), so the
+        secretary can fix the sheet before anything is written.
+        """
+        upload = request.FILES.get('file')
+        if not upload:
+            raise ValidationError({'file': ['Choose the RBI workbook to import.']})
+        if upload.size > rbi_import.MAX_FILE_BYTES:
+            raise ValidationError({
+                'file': [f'The workbook is larger than {rbi_import.MAX_FILE_BYTES // (1024 * 1024)} MB.'],
+            })
+
+        commit = str(request.data.get('commit', 'false')).strip().lower() in {'1', 'true', 'yes', 'on'}
+
+        try:
+            sheets = read_spreadsheet(upload)
+            result = rbi_import.parse_sheets(sheets)
+        except SpreadsheetError as error:
+            raise ValidationError({'file': [str(error)]})
+        except rbi_import.RbiImportError as error:
+            raise ValidationError({'file': [str(error)]})
+
+        if not result.households:
+            raise ValidationError({
+                'file': [
+                    'No households could be read from this workbook. It needs a header row with '
+                    'columns such as Household No., Last Name, First Name, Age, and Sex.'
+                ],
+            })
+
+        # Numbering happens before the response so the preview shows the exact
+        # household numbers that a commit would create.
+        rbi_import.assign_household_numbers(result, request.user.barangay)
+
+        created = None
+        if commit:
+            created = rbi_import.commit_result(result, request.user, request)
+
+        return Response(
+            rbi_import.build_report(result, committed=created),
+            status=status.HTTP_201_CREATED if commit and created and created['households'] else status.HTTP_200_OK,
+        )
 
     @action(detail=False, methods=['get'])
     def archived(self, request):
@@ -79,13 +197,125 @@ class HouseholdViewSet(viewsets.ModelViewSet):
         user = self.request.user
         qs = Household.objects.filter(is_archived=False).order_by('household_number')
         if user.role == UserRole.MDRRMO_OFFICER:
-            return qs  # sees both barangays
-        if user.role == UserRole.RESIDENT:
-            return qs.filter(resident_user=user)
-        return qs.filter(barangay=user.barangay)
+            # The MDRRMO Officer covers both barangays; the household page asks
+            # which barangay to open before listing any records.
+            qs = self._scope_to_requested_barangay(qs)
+        elif user.role == UserRole.RESIDENT:
+            qs = qs.filter(resident_user=user)
+        else:
+            qs = qs.filter(barangay=user.barangay)
+        return self._apply_list_filters(qs)
+
+    def _scope_to_requested_barangay(self, qs):
+        """Narrow the list to one barangay. Only the MDRRMO Officer gets this choice."""
+        requested = self.request.query_params.get('barangay')
+        if not requested:
+            return qs
+        try:
+            barangay_id = uuid.UUID(str(requested))
+        except (ValueError, AttributeError, TypeError):
+            raise ValidationError({'barangay': ['That is not a valid barangay id.']})
+        return qs.filter(barangay_id=barangay_id)
+
+    def _apply_list_filters(self, qs):
+        """Search and filter options, applied in the database before paging."""
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(household_number__icontains=search)
+                | Q(head_of_family__icontains=search)
+                | Q(purok__icontains=search)
+            )
+        priority = self.request.query_params.get('priority')
+        if priority in ('High', 'Medium', 'Low'):
+            qs = qs.filter(evacuation_priority=priority)
+        purok = (self.request.query_params.get('purok') or '').strip()
+        if purok:
+            qs = qs.filter(purok__iexact=purok)
+        return qs
+
+    def paginate_queryset(self, queryset):
+        """Paginate only when the client asks for a page (see HouseholdPagination)."""
+        params = self.request.query_params
+        if 'page' not in params and 'page_size' not in params:
+            return None
+        return super().paginate_queryset(queryset)
+
+    @action(detail=False, methods=['get'])
+    def puroks(self, request):
+        """The puroks already in use, for the household form and list dropdowns."""
+        qs = Household.objects.filter(is_archived=False)
+        if request.user.role != UserRole.MDRRMO_OFFICER:
+            qs = qs.filter(barangay=request.user.barangay)
+        else:
+            # The MDRRMO Officer may ask for one barangay's puroks.
+            qs = self._scope_to_requested_barangay(qs)
+        puroks = {
+            purok.strip()
+            for purok in qs.exclude(purok='').values_list('purok', flat=True)
+            if purok and purok.strip()
+        }
+        return Response(sorted(puroks, key=_purok_sort_key))
+
+    @action(detail=False, methods=['get'], url_path='resident-candidates')
+    def resident_candidates(self, request):
+        """Households that still need a Resident account.
+
+        The Accounts page used to load every household and filter the list in
+        the browser, which meant a large barangay downloaded thousands of rows
+        and a newly registered household could be missing from a stale list.
+        This returns exactly the households a Resident account can be linked
+        to, with the head's email (where credentials are sent).
+        """
+        households = Household.objects.filter(
+            barangay=request.user.barangay,
+            is_archived=False,
+            resident_user__isnull=True,
+        ).order_by('household_number').prefetch_related(
+            Prefetch(
+                'members',
+                queryset=HouseholdMember.objects.filter(is_archived=False).order_by('created_at'),
+                to_attr='active_members',
+            ),
+        )
+
+        candidates = []
+        for household in households:
+            head = next(
+                (member for member in household.active_members
+                 if (member.relationship or '').strip().lower() in HEAD_RELATIONSHIPS),
+                None,
+            ) or (household.active_members[0] if household.active_members else None)
+            candidates.append({
+                'household_id': str(household.household_id),
+                'household_number': household.household_number,
+                'head_of_family': household.head_of_family,
+                'purok': household.purok,
+                'head_email': (head.email or '') if head else '',
+            })
+        return Response(candidates)
+
+    @action(detail=False, methods=['get'], url_path='next-number')
+    def next_number(self, request, **kwargs):
+        """The household number the next registration would receive.
+
+        Displayed read-only in the form so the Secretary sees the real number
+        instead of a placeholder. The number is allocated again at save time
+        (under a lock), so this is a preview rather than a reservation.
+        """
+        return Response({'household_number': next_household_number(request.user.barangay)})
 
     def perform_create(self, serializer):
-        instance = serializer.save(encoded_by=self.request.user, barangay=self.request.user.barangay)
+        # Household numbers are never typed by hand: the sequence is read and
+        # the household inserted while the barangay row is locked, so two
+        # secretaries registering at the same moment cannot collide.
+        with transaction.atomic():
+            Barangay.objects.select_for_update().get(pk=self.request.user.barangay_id)
+            instance = serializer.save(
+                household_number=next_household_number(self.request.user.barangay),
+                encoded_by=self.request.user,
+                barangay=self.request.user.barangay,
+            )
         write_audit_log(
             user=self.request.user, action=AuditAction.CREATE,
             table_affected='households', record_id=instance.household_id, request=self.request,
@@ -114,9 +344,21 @@ class HouseholdViewSet(viewsets.ModelViewSet):
 
 
 class HouseholdMemberViewSet(viewsets.ModelViewSet):
-    """Nested under a household: /api/households/{household_pk}/members/"""
+    """Nested under a household: /api/households/{household_pk}/members/
+
+    The Secretary registers members; the Barangay Healthworker is the only role
+    that may record the health/sectoral flags (senior citizen, PWD, pregnant,
+    child, other), which is what the CART prioritization reads.
+    """
     serializer_class = HouseholdMemberSerializer
     permission_classes = [HouseholdPermission]
+
+    def get_permissions(self):
+        # A PATCH from the BHW is a health-flag assessment of an existing member;
+        # every other write stays with the Secretary (HouseholdPermission).
+        if self.request.method in ('PATCH', 'PUT') and self.request.user.role == UserRole.BARANGAY_HEALTHWORKER:
+            return [IsBarangayHealthworker()]
+        return super().get_permissions()
 
     def get_queryset(self):
         _verify_nested_household_access(self.request, self.kwargs['household_pk'])
@@ -126,14 +368,30 @@ class HouseholdMemberViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         _verify_nested_household_access(self.request, self.kwargs['household_pk'])
+        _reject_flag_input(self.request, 'Only the Barangay Healthworker can record health flags.')
         instance = serializer.save(household_id=self.kwargs['household_pk'])
+        # The two flags the record itself proves are seeded from the birth date;
+        # the rest wait for the BHW's assessment.
+        _seed_age_flags(instance)
+        _sync_household_contact(instance)
         write_audit_log(
             user=self.request.user, action=AuditAction.CREATE,
             table_affected='household_members', record_id=instance.member_id, request=self.request,
         )
 
     def perform_update(self, serializer):
+        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
+        if self.request.user.role == UserRole.BARANGAY_HEALTHWORKER:
+            disallowed = _submitted_fields(self.request) - set(HEALTH_FLAG_FIELDS)
+            if disallowed:
+                raise ValidationError({
+                    field: 'The Barangay Healthworker may only update health flags.'
+                    for field in sorted(disallowed)
+                })
+        else:
+            _reject_flag_input(self.request, 'Only the Barangay Healthworker can record health flags.')
         instance = serializer.save()
+        _sync_household_contact(instance)
         write_audit_log(
             user=self.request.user, action=AuditAction.UPDATE,
             table_affected='household_members', record_id=instance.member_id, request=self.request,

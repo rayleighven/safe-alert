@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="min-h-screen bg-slate-50">
     <AppNavBar />
 
@@ -22,7 +22,7 @@
             {{ center.status }}
           </span>
           <router-link
-            v-if="isSecretary"
+            v-if="canManageCenters"
             :to="{ name: 'evacuation-center-edit', params: { id: center.center_id } }"
             class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-medium rounded-lg px-3 py-2"
           >
@@ -47,6 +47,48 @@
         <div><span class="text-slate-500">Current Occupancy</span><p class="text-slate-800">{{ center.current_occupancy }}</p></div>
         <div><span class="text-slate-500">Contact Person</span><p class="text-slate-800">{{ center.contact_person || 'â€”' }}</p></div>
         <div><span class="text-slate-500">Contact Number</span><p class="text-slate-800"><a v-if="center.contact_number" :href="`tel:${center.contact_number}`" class="hover:text-blue-700">{{ center.contact_number }}</a><span v-else>Not provided</span></p></div>
+      </div>
+
+      <div v-if="center.latitude && center.longitude" class="bg-white rounded-xl shadow-sm p-6 mb-6">
+        <h2 class="text-lg font-semibold text-slate-800 mb-3">Center location</h2>
+        <MapLocationPicker :latitude="center.latitude" :longitude="center.longitude" readonly :height="260" />
+      </div>
+
+      <!-- How to get there: turn-by-turn guidance is handed to the resident's own map app -->
+      <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+        <h2 class="text-lg font-semibold text-slate-800 mb-1">How to get there</h2>
+        <p class="text-sm text-slate-600">{{ center.address }}</p>
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <a
+            :href="directionsUrl('walking')"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-600"
+          >
+            Walk there
+          </a>
+          <a
+            :href="directionsUrl('driving')"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+          >
+            Drive there
+          </a>
+          <button
+            type="button"
+            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+            :disabled="isMeasuringDistance"
+            @click="measureDistance"
+          >
+            {{ isMeasuringDistance ? 'Locating...' : 'Distance from me' }}
+          </button>
+        </div>
+        <p v-if="distanceMessage" class="mt-3 text-sm font-semibold text-slate-700">{{ distanceMessage }}</p>
+        <p v-if="distanceError" class="mt-3 text-sm text-red-600" role="alert">{{ distanceError }}</p>
+        <p v-if="!hasCoordinates" class="mt-2 text-xs text-slate-500">
+          This center has no map pin yet, so the directions open a search for its address instead.
+        </p>
       </div>
 
       <!-- Kagawad quick update: capacity/occupancy/status only -->
@@ -161,6 +203,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
 import * as evacuationCentersApi from '@/services/evacuationCentersApi'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
+import MapLocationPicker from '@/components/MapLocationPicker.vue'
 import * as householdsApi from '@/services/householdsApi'
 
 const route = useRoute()
@@ -181,6 +224,8 @@ const quickUpdateSuccess = ref(false)
 
 const role = computed(() => authStore.user?.role)
 const isSecretary = computed(() => role.value === 'Barangay Secretary')
+// Editing a center is shared with the BDRRMC Chairperson; archiving stays with the Secretary.
+const canManageCenters = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson'].includes(role.value))
 const isKagawad = computed(() => role.value === 'Barangay Kagawad/Tanod')
 const isResident = computed(() => role.value === 'Resident')
 const canLogRecords = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod'].includes(role.value))
@@ -196,6 +241,66 @@ const recordForm = reactive({
 })
 
 const centerRecords = computed(() => allRecords.value.filter((r) => r.center === route.params.id))
+
+// "How to get there" — the app shows where the center is and hands the actual
+// turn-by-turn directions to whichever map app the resident already uses
+// (Google Maps deep links work without an API key).
+const isMeasuringDistance = ref(false)
+const distanceMessage = ref('')
+const distanceError = ref('')
+const hasCoordinates = computed(() => Boolean(center.value?.latitude && center.value?.longitude))
+
+function directionsUrl(travelmode) {
+  if (hasCoordinates.value) {
+    const destination = `${center.value.latitude},${center.value.longitude}`
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=${travelmode}`
+  }
+  const query = [center.value?.name, center.value?.address].filter(Boolean).join(', ')
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+}
+
+function distanceInKm(lat1, lng1, lat2, lng2) {
+  const toRadians = (degrees) => (degrees * Math.PI) / 180
+  const earthRadiusKm = 6371
+  const dLat = toRadians(lat2 - lat1)
+  const dLng = toRadians(lng2 - lng1)
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) ** 2
+  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function measureDistance() {
+  distanceMessage.value = ''
+  distanceError.value = ''
+  if (!hasCoordinates.value) {
+    distanceError.value = 'This center has no map pin, so its distance cannot be measured yet.'
+    return
+  }
+  if (!navigator.geolocation) {
+    distanceError.value = 'This browser cannot share your location.'
+    return
+  }
+  isMeasuringDistance.value = true
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      isMeasuringDistance.value = false
+      const km = distanceInKm(
+        position.coords.latitude,
+        position.coords.longitude,
+        Number(center.value.latitude),
+        Number(center.value.longitude),
+      )
+      distanceMessage.value = km < 1
+        ? `About ${Math.round(km * 1000)} m from your current location (straight line).`
+        : `About ${km.toFixed(1)} km from your current location (straight line).`
+    },
+    () => {
+      isMeasuringDistance.value = false
+      distanceError.value = 'Location permission was not granted, so the distance could not be measured.'
+    },
+    { enableHighAccuracy: true, timeout: 10000 },
+  )
+}
 
 function statusBadgeClass(status) {
   if (status === 'Active') return 'bg-green-100 text-green-700'

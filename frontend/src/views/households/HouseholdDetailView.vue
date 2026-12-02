@@ -44,7 +44,7 @@
           <span class="text-slate-500">Total Members</span>
           <p class="text-slate-800">{{ household.total_members }}</p>
         </div>
-        <div class="col-span-2">
+        <div class="col-span-2" v-if="household.address">
           <span class="text-slate-500">Address</span>
           <p class="text-slate-800">{{ household.address }}</p>
         </div>
@@ -66,7 +66,7 @@
           </p>
           <button
             v-if="!showResidentForm"
-            @click="showResidentForm = true"
+            @click="openResidentForm"
             class="text-sm text-blue-600 hover:text-blue-700"
           >
             + Create Resident Account
@@ -117,6 +117,8 @@
           class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 p-4 bg-slate-50 rounded-lg"
         >
           <input v-model="memberForm.full_name" type="text" placeholder="Full Name" required class="rounded-lg border border-slate-300 px-3 py-2" />
+          <input v-model="memberForm.email" type="email" placeholder="Email (required for the head)" class="rounded-lg border border-slate-300 px-3 py-2" />
+          <input v-model="memberForm.contact_number" type="tel" inputmode="numeric" placeholder="Contact number" class="rounded-lg border border-slate-300 px-3 py-2" />
           <input v-model="memberForm.birth_date" type="date" required @change="handleBirthDateChange" class="rounded-lg border border-slate-300 px-3 py-2" />
           <input :value="memberForm.age ?? ''" type="number" readonly placeholder="Age" class="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-slate-500" />
           <select v-model="memberForm.sex" required class="rounded-lg border border-slate-300 px-3 py-2">
@@ -126,10 +128,10 @@
           </select>
           <input v-model="memberForm.relationship" type="text" placeholder="Relationship to head" required class="rounded-lg border border-slate-300 px-3 py-2" />
           <input v-model="memberForm.occupation" type="text" placeholder="Occupation (optional)" class="rounded-lg border border-slate-300 px-3 py-2" />
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="memberForm.is_senior_citizen" /> Senior Citizen</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="memberForm.is_pwd" /> PWD</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="memberForm.is_pregnant" /> Pregnant</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="memberForm.is_child" /> Child</label>
+          <p class="sm:col-span-2 text-xs text-slate-500">
+            Health flags (senior citizen, PWD, pregnant, child) are recorded by the Barangay Healthworker
+            in the health flags section below.
+          </p>
           <div class="col-span-2 flex gap-3">
             <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-4 py-2 text-sm">
               {{ editingMemberId ? 'Update Member' : 'Save Member' }}
@@ -140,41 +142,111 @@
           </div>
         </form>
 
-        <table class="w-full text-sm">
-          <thead class="text-left text-slate-500">
-            <tr>
-              <th class="py-2">Name</th>
-              <th class="py-2">Birthdate</th>
-              <th class="py-2">Age</th>
-              <th class="py-2">Sex</th>
-              <th class="py-2">Relationship</th>
-              <th class="py-2">Occupation</th>
-              <th class="py-2">Flags</th>
-              <th v-if="isSecretary" class="py-2">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="member in activeMembers" :key="member.member_id" class="border-t border-slate-100">
-              <td class="py-2">{{ member.full_name }}</td>
-              <td class="py-2">{{ member.birth_date || '—' }}</td>
-              <td class="py-2">{{ member.age }}</td>
-              <td class="py-2">{{ member.sex }}</td>
-              <td class="py-2">{{ member.relationship }}</td>
-              <td class="py-2">{{ member.occupation || '—' }}</td>
-              <td class="py-2 text-xs text-slate-500">
-                <span v-if="member.is_senior_citizen">Senior </span>
-                <span v-if="member.is_pwd">PWD </span>
-                <span v-if="member.is_pregnant">Pregnant </span>
-                <span v-if="member.is_child">Child</span>
-              </td>
-              <td v-if="isSecretary" class="py-2 whitespace-nowrap">
-                <button type="button" @click="startEditMember(member)" class="text-blue-600 hover:text-blue-700 mr-3">Edit</button>
-                <button type="button" @click="handleArchiveMember(member)" class="text-red-600 hover:text-red-700">Archive</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="text-left text-slate-500">
+              <tr>
+                <th class="py-2">Name</th>
+                <th class="py-2">Email</th>
+                <th class="py-2">Contact</th>
+                <th class="py-2">Birthdate</th>
+                <th class="py-2">Age</th>
+                <th class="py-2">Sex</th>
+                <th class="py-2">Relationship</th>
+                <th class="py-2">Occupation</th>
+                <th class="py-2">Flags</th>
+                <th v-if="isSecretary" class="py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="member in activeMembers" :key="member.member_id" class="border-t border-slate-100">
+                <td class="py-2">{{ member.full_name }}</td>
+                <td class="py-2 text-slate-600">{{ member.email || '—' }}</td>
+                <td class="py-2 text-slate-600">{{ member.contact_number || '—' }}</td>
+                <td class="py-2">{{ member.birth_date || '—' }}</td>
+                <td class="py-2">{{ member.age }}</td>
+                <td class="py-2">{{ member.sex }}</td>
+                <td class="py-2">{{ member.relationship }}</td>
+                <td class="py-2">{{ member.occupation || '—' }}</td>
+                <td class="py-2 text-xs text-slate-600">
+                  <span v-if="member.is_senior_citizen">Senior </span>
+                  <span v-if="member.is_pwd">PWD </span>
+                  <span v-if="member.is_pregnant">Pregnant </span>
+                  <span v-if="member.is_child">Child </span>
+                  <span v-if="member.other_flag">{{ member.other_flag }}</span>
+                  <span v-if="!memberFlags(member).length" class="text-slate-400">Not assessed</span>
+                </td>
+                <td v-if="isSecretary" class="py-2 whitespace-nowrap">
+                  <button type="button" @click="startEditMember(member)" class="text-blue-600 hover:text-blue-700 mr-3">Edit</button>
+                  <button type="button" @click="handleArchiveMember(member)" class="text-red-600 hover:text-red-700">Archive</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p v-if="activeMembers.length === 0" class="text-slate-400 text-sm">No members recorded yet.</p>
+      </div>
+
+      <!-- Health Flags (Barangay Healthworker assessment) -->
+      <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-semibold text-slate-800">Health flags</h2>
+            <p class="mt-1 text-sm text-slate-500">
+              Recorded by the Barangay Healthworker. These flags feed the household's evacuation priority,
+              and the Secretary cannot edit them.
+            </p>
+          </div>
+          <button
+            v-if="canEditHealthFields"
+            type="button"
+            :disabled="isSavingFlags"
+            class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:bg-emerald-300"
+            @click="saveHealthFlags"
+          >
+            {{ isSavingFlags ? 'Saving...' : 'Save flags' }}
+          </button>
+        </div>
+
+        <p v-if="flagsMessage" class="mt-3 rounded-lg px-3 py-2 text-sm" :class="flagsSuccess ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'" role="status">
+          {{ flagsMessage }}
+        </p>
+
+        <div v-if="canEditHealthFields" class="mt-4 space-y-3">
+          <div
+            v-for="member in activeMembers"
+            :key="`flags-${member.member_id}`"
+            class="rounded-lg border border-slate-200 p-3"
+          >
+            <p class="text-sm font-semibold text-slate-800">
+              {{ member.full_name }}
+              <span class="ml-1 text-xs font-normal text-slate-500">({{ member.relationship }}, {{ member.age }} yrs)</span>
+            </p>
+            <div class="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+              <label class="flex items-center gap-2">
+                <input v-model="flagDraft[member.member_id].is_senior_citizen" type="checkbox" /> Senior citizen
+              </label>
+              <label class="flex items-center gap-2">
+                <input v-model="flagDraft[member.member_id].is_pwd" type="checkbox" /> PWD
+              </label>
+              <label class="flex items-center gap-2">
+                <input v-model="flagDraft[member.member_id].is_pregnant" type="checkbox" /> Pregnant
+              </label>
+              <label class="flex items-center gap-2">
+                <input v-model="flagDraft[member.member_id].is_child" type="checkbox" /> Child
+              </label>
+            </div>
+            <input
+              v-model="flagDraft[member.member_id].other_flag"
+              type="text"
+              placeholder="Other flag (optional) — e.g. OFW, solo parent"
+              class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+        <p v-else class="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+          {{ activeMembers.length }} member(s) recorded. Flags are entered by the Barangay Healthworker.
+        </p>
       </div>
 
       <!-- Vulnerability Assessment -->
@@ -391,15 +463,13 @@ const credentialsCopyMessage = ref('')
 
 const memberForm = reactive({
   full_name: '',
+  email: '',
+  contact_number: '',
   birth_date: '',
   age: null,
   sex: '',
   relationship: '',
   occupation: '',
-  is_senior_citizen: false,
-  is_pwd: false,
-  is_pregnant: false,
-  is_child: false,
 })
 
 const residentForm = reactive({
@@ -439,6 +509,65 @@ const memberDerivedFlags = computed(() => ({
   has_child: activeMembers.value.some((member) => member.is_child),
 }))
 
+// Health flags are the Barangay Healthworker's assessment. The draft holds
+// their edits until "Save flags" is pressed, so nothing changes by accident.
+const flagDraft = reactive({})
+const isSavingFlags = ref(false)
+const flagsMessage = ref('')
+const flagsSuccess = ref(false)
+
+function memberFlags(member) {
+  return [
+    member.is_senior_citizen && 'Senior',
+    member.is_pwd && 'PWD',
+    member.is_pregnant && 'Pregnant',
+    member.is_child && 'Child',
+    member.other_flag,
+  ].filter(Boolean)
+}
+
+function buildFlagDrafts() {
+  for (const key of Object.keys(flagDraft)) delete flagDraft[key]
+  for (const member of activeMembers.value) {
+    flagDraft[member.member_id] = {
+      is_senior_citizen: member.is_senior_citizen,
+      is_pwd: member.is_pwd,
+      is_pregnant: member.is_pregnant,
+      is_child: member.is_child,
+      other_flag: member.other_flag || '',
+    }
+  }
+}
+
+async function saveHealthFlags() {
+  isSavingFlags.value = true
+  flagsMessage.value = ''
+  try {
+    for (const member of activeMembers.value) {
+      const draft = flagDraft[member.member_id]
+      const changes = {}
+      for (const [field, value] of Object.entries(draft)) {
+        const current = field === 'other_flag' ? (member.other_flag || '') : member[field]
+        if (value !== current) changes[field] = value
+      }
+      if (Object.keys(changes).length) {
+        await householdsApi.updateMember(route.params.id, member.member_id, changes)
+      }
+    }
+    flagsSuccess.value = true
+    flagsMessage.value = 'Health flags saved.'
+    await loadHousehold()
+  } catch (error) {
+    flagsSuccess.value = false
+    const data = error.response?.data
+    flagsMessage.value = data
+      ? Object.values(data).flat().join(' ')
+      : 'Failed to save health flags.'
+  } finally {
+    isSavingFlags.value = false
+  }
+}
+
 function handleBirthDateChange() {
   memberForm.age = calculateAge(memberForm.birth_date)
 }
@@ -453,6 +582,7 @@ async function loadHousehold() {
   isLoading.value = true
   const response = await householdsApi.getHousehold(route.params.id)
   household.value = response.data
+  buildFlagDrafts()
   if (latestIndicator.value) {
     Object.assign(assessmentForm, latestIndicator.value)
   }
@@ -464,15 +594,13 @@ onMounted(loadHousehold)
 function resetMemberForm() {
   Object.assign(memberForm, {
     full_name: '',
+    email: '',
+    contact_number: '',
     birth_date: '',
     age: null,
     sex: '',
     relationship: '',
     occupation: '',
-    is_senior_citizen: false,
-    is_pwd: false,
-    is_pregnant: false,
-    is_child: false,
   })
   editingMemberId.value = null
 }
@@ -491,15 +619,13 @@ function startEditMember(member) {
   editingMemberId.value = member.member_id
   Object.assign(memberForm, {
     full_name: member.full_name,
+    email: member.email || '',
+    contact_number: member.contact_number || '',
     birth_date: member.birth_date || '',
     age: member.age,
     sex: member.sex,
     relationship: member.relationship,
     occupation: member.occupation || '',
-    is_senior_citizen: member.is_senior_citizen,
-    is_pwd: member.is_pwd,
-    is_pregnant: member.is_pregnant,
-    is_child: member.is_child,
   })
   showMemberForm.value = true
 }
@@ -531,6 +657,16 @@ async function handleArchive() {
   if (!confirm('Archive this household? This can be reversed later by an administrator.')) return
   await householdsApi.archiveHousehold(route.params.id)
   router.push({ name: 'households' })
+}
+
+// The head's email is captured at registration, so prefill it here instead of
+// making the Secretary type the same address again.
+function openResidentForm() {
+  if (!residentForm.email) {
+    const head = activeMembers.value.find((member) => member.relationship === 'Head of Family')
+    residentForm.email = head?.email || ''
+  }
+  showResidentForm.value = true
 }
 
 async function handleCreateResident() {

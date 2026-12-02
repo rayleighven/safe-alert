@@ -1,7 +1,9 @@
 import secrets
+from datetime import timedelta
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -11,6 +13,10 @@ from core.serializers import StrictRequiredFieldsMixin, StrictModelSerializer, S
 from core.models import Barangay
 from .models import User, UserAddress
 from .usernames import generate_resident_username, suggest_staff_username
+from .validators import clean_contact_number, clean_person_name, validate_person_name
+
+# An account may rename itself once every 30 days.
+USERNAME_CHANGE_COOLDOWN = timedelta(days=30)
 
 
 class CredentialDeliverySerializerMixin:
@@ -97,15 +103,54 @@ class UserProfileSerializer(StrictModelSerializer):
     """
     addresses = UserAddressSerializer(many=True, read_only=True)
     barangay_name = serializers.CharField(source='barangay.name', read_only=True)
+    # When the username may next be changed (username_changed_at + 30 days).
+    username_change_available_at = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
-            'user_id', 'username', 'email', 'first_name', 'last_name',
+            'user_id', 'username', 'email', 'first_name', 'last_name', 'contact_number',
             'avatar', 'role', 'status', 'must_change_password', 'barangay',
-            'barangay_name', 'addresses',
+            'barangay_name', 'addresses', 'username_changed_at', 'username_change_available_at',
         ]
-        read_only_fields = ['user_id', 'username', 'role', 'status', 'must_change_password', 'barangay']
+        read_only_fields = [
+            'user_id', 'role', 'status', 'must_change_password', 'barangay',
+            'username_changed_at', 'username_change_available_at',
+        ]
+        extra_kwargs = {'username': {'required': False}}
+
+    def get_username_change_available_at(self, obj):
+        if not obj.username_changed_at:
+            return None
+        return obj.username_changed_at + USERNAME_CHANGE_COOLDOWN
+
+    def validate_username(self, value):
+        """Usernames are editable, but only once every 30 days."""
+        username = (value or '').strip()
+        if not username:
+            raise serializers.ValidationError('Username cannot be empty.')
+        if self.instance and username.lower() == self.instance.username.lower():
+            return self.instance.username  # unchanged — not a "change"
+        if User.objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError('That username is already taken.')
+        if self.instance and self.instance.username_changed_at:
+            next_allowed = self.instance.username_changed_at + USERNAME_CHANGE_COOLDOWN
+            if timezone.now() < next_allowed:
+                raise serializers.ValidationError(
+                    'You can change your username once every 30 days. '
+                    f'You can change it again on {next_allowed:%B} {next_allowed.day}, {next_allowed.year}.'
+                )
+        return username
+
+    def update(self, instance, validated_data):
+        new_username = validated_data.get('username')
+        if new_username and new_username.lower() != instance.username.lower():
+            validated_data['username_changed_at'] = timezone.now()
+        return super().update(instance, validated_data)
+
+    def validate_contact_number(self, value):
+        # Evacuation centers reuse this number, so it must be a real number.
+        return clean_contact_number(value)
 
     def validate_avatar(self, value):
         if value.size > 5 * 1024 * 1024:
@@ -120,6 +165,22 @@ class UserProfileSerializer(StrictModelSerializer):
             # save the validated image afterward.
             value.seek(0)
         return value
+
+    def validate_first_name(self, value):
+        # A profile always carries a name: blank is rejected, and digits are
+        # never valid in a first name.
+        return validate_person_name(value, 'First name')
+
+    def validate_last_name(self, value):
+        return validate_person_name(value, 'Last name')
+
+    def validate(self, attrs):
+        # A profile always carries a contact number: it is what an evacuation
+        # center shows when this account is chosen as its contact person.
+        contact_number = attrs.get('contact_number', getattr(self.instance, 'contact_number', None))
+        if not (contact_number or '').strip():
+            raise serializers.ValidationError({'contact_number': 'Contact number is required.'})
+        return attrs
 
 
 class ChangePasswordSerializer(StrictSerializer):
@@ -193,11 +254,14 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
     class Meta:
         model = User
         fields = [
-            'user_id', 'username', 'email', 'first_name', 'last_name',
+            'user_id', 'username', 'email', 'first_name', 'last_name', 'contact_number',
             'avatar', 'role', 'barangay', 'status', 'assigned_purok',
             'resident_household_id', 'credential_delivery', 'must_change_password',
         ]
         read_only_fields = ['user_id', 'avatar', 'must_change_password']
+
+    def validate_contact_number(self, value):
+        return clean_contact_number(value)
 
     def get_resident_household_id(self, obj):
         if obj.role != UserRole.RESIDENT:
@@ -217,6 +281,13 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
             raise serializers.ValidationError('This email is already in use.')
         return value
 
+    def validate_first_name(self, value):
+        # Optional on this form, but a name that is entered must be letters only.
+        return clean_person_name(value, 'First name')
+
+    def validate_last_name(self, value):
+        return clean_person_name(value, 'Last name')
+
     def validate_username(self, value):
         # Blank is allowed on create (the server suggests a username) and on
         # update (leave the current username unchanged).
@@ -229,12 +300,29 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
             raise serializers.ValidationError('This username is already taken.')
         return value
 
+    def validate_role(self, value):
+        # There is exactly one Barangay Secretary per barangay — the account
+        # that administers the others — so it cannot be handed out from the
+        # account forms. An existing secretary keeps its own role untouched.
+        if value == UserRole.BARANGAY_SECRETARY and (
+            self.instance is None or self.instance.role != UserRole.BARANGAY_SECRETARY
+        ):
+            raise serializers.ValidationError(
+                'A barangay has only one Barangay Secretary. Choose a different role for this account.'
+            )
+        return value
+
     def validate(self, attrs):
         if self.instance is None:
             if not attrs.get('credential_delivery'):
                 raise serializers.ValidationError({'credential_delivery': 'Choose how to deliver the generated credentials.'})
             if not attrs.get('email'):
                 raise serializers.ValidationError({'email': 'Email is required when creating an account.'})
+        # Every account carries a mobile number: evacuation centers reuse it
+        # when the account is chosen as a center's contact person.
+        if self.instance is None or 'contact_number' in attrs:
+            if not (attrs.get('contact_number') or '').strip():
+                raise serializers.ValidationError({'contact_number': 'Contact number is required.'})
         role = attrs.get('role', getattr(self.instance, 'role', None))
         request = self.context.get('request')
 
@@ -273,6 +361,23 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
                     'barangay': 'This role must be tied to a specific barangay — every account except MDRRMO Officer requires one.'
                 })
 
+        # Every barangay official account is assigned to a purok: it scopes the
+        # Healthworker's assessments and the household work of the others. Only a
+        # Resident account inherits its purok from the household.
+        if self.instance is None and role != UserRole.RESIDENT:
+            if not (attrs.get('assigned_purok') or '').strip():
+                raise serializers.ValidationError({
+                    'assigned_purok': 'Choose the purok this account is assigned to.',
+                })
+
+        # The Secretary is the account that manages the barangay's accounts, so
+        # it must stay active — otherwise the barangay could lock itself out.
+        new_status = attrs.get('status')
+        if role == UserRole.BARANGAY_SECRETARY and new_status and new_status != UserStatus.ACTIVE:
+            raise serializers.ValidationError({
+                'status': 'The Barangay Secretary account cannot be set to another status — it must stay active.',
+            })
+
         return attrs
 
     def create(self, validated_data):
@@ -280,6 +385,10 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
         username = (validated_data.pop('username', '') or '').strip()
         password = self._set_generated_password()
         user = User(**validated_data)
+        # A freshly created account is always active; the Secretary can set it
+        # to inactive later from the account list.
+        user.status = UserStatus.ACTIVE
+        user.is_active = True
         user.username = username or suggest_staff_username(
             validated_data.get('first_name', ''),
             validated_data.get('last_name', ''),
@@ -307,12 +416,22 @@ class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictS
     this account explicitly, tied to a specific household, when (or shortly
     after) encoding that household. This is the only way a Resident account
     can come into existence.
+
+    The account email is not asked for: it is the head of the family's email on
+    that household, which is also where the generated credentials are sent.
     """
     household_id = serializers.UUIDField()
-    email = serializers.EmailField()
     credential_delivery = serializers.ChoiceField(choices=['email', 'screen'], write_only=True, required=False)
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+
+    HEAD_RELATIONSHIPS = ('Head of Family', 'Head', 'Household head', 'Head of household')
+
+    def validate_first_name(self, value):
+        return clean_person_name(value, 'First name')
+
+    def validate_last_name(self, value):
+        return clean_person_name(value, 'Last name')
 
     def validate_household_id(self, value):
         # Imported here (not at module level) to avoid accounts/households
@@ -329,23 +448,57 @@ class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictS
         if household.resident_user_id:
             raise serializers.ValidationError('This household already has a linked Resident account.')
         self._household = household
+        self._head = self._head_of_family(household)
         return value
+
+    @classmethod
+    def _head_of_family(cls, household):
+        members = household.members.filter(is_archived=False).order_by('created_at')
+        head = members.filter(relationship__in=cls.HEAD_RELATIONSHIPS).first()
+        return head or members.first()
 
     def validate(self, attrs):
         if not attrs.get('credential_delivery'):
             raise serializers.ValidationError({'credential_delivery': 'Choose how to deliver the generated credentials.'})
+
+        head = self._head
+        head_email = (getattr(head, 'email', '') or '').strip()
+        if not head_email:
+            raise serializers.ValidationError({
+                'household_id': 'The head of the family has no email address on this household, so '
+                                'there is nowhere to send the credentials. Add the email on the household '
+                                'page, then create the resident account.',
+            })
+        # Sign-in uses the username, but password resets and credential mail go
+        # to this address, so it must not already belong to a live account.
+        clash = User.objects.filter(email__iexact=head_email).exclude(status=UserStatus.ARCHIVED)
+        if clash.exists():
+            raise serializers.ValidationError({
+                'household_id': 'The head of the family\'s email address already belongs to another account.',
+            })
         return attrs
 
     def create(self, validated_data):
         household = self._household
+        head = self._head
         self.credential_delivery = validated_data.pop('credential_delivery')
         password = self._set_generated_password()
         validated_data.pop('household_id')
+
+        # An account without a name is unusable in the account list; fall back to
+        # the head of the family's name.
+        if not (validated_data.get('first_name') or '').strip() and not (validated_data.get('last_name') or '').strip():
+            parts = (head.full_name or '').split()
+            validated_data['first_name'] = parts[0] if parts else ''
+            validated_data['last_name'] = ' '.join(parts[1:]) if len(parts) > 1 else ''
+
         user = User(
             username=generate_resident_username(household.household_number),
+            email=(head.email or '').strip(),
             role=UserRole.RESIDENT,
             barangay=household.barangay,
             status=UserStatus.ACTIVE,
+            is_active=True,
             assigned_purok=household.purok,
             must_change_password=True,
             **validated_data,
@@ -355,4 +508,3 @@ class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictS
         household.resident_user = user
         household.save(update_fields=['resident_user'])
         return user
-    access_area = serializers.CharField(write_only=True, required=False)

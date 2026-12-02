@@ -3,18 +3,28 @@ from django.utils import timezone
 from rest_framework import serializers
 from core.serializers import StrictModelSerializer
 
-from core.choices import DisasterStatus, EntryStatus
+from accounts.models import User
+from core.choices import DisasterStatus, EntryStatus, UserRole, UserStatus
 from core.models import Disaster
 
 from .models import EvacuationCenter, EvacuationRecord
 
 
 class EvacuationCenterSerializer(StrictModelSerializer):
+    # Only barangay staff accounts can be a center's contact person.
+    contact_person_account = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(status=UserStatus.ACTIVE).exclude(role=UserRole.RESIDENT),
+        required=False,
+        allow_null=True,
+    )
+
     class Meta:
         model = EvacuationCenter
         fields = [
-            'center_id', 'barangay', 'name', 'address', 'capacity', 'current_occupancy',
-            'status', 'contact_person', 'contact_number', 'managed_by', 'photo', 'photo_url',
+            'center_id', 'barangay', 'name', 'address', 'latitude', 'longitude',
+            'capacity', 'current_occupancy',
+            'status', 'contact_person', 'contact_number', 'contact_person_account',
+            'managed_by', 'photo', 'photo_url',
             'created_at', 'updated_at', 'is_archived', 'archived_at',
         ]
         # barangay is set server-side from the requesting user, same pattern
@@ -54,6 +64,45 @@ class EvacuationCenterSerializer(StrictModelSerializer):
         # both at once, so there's never ambiguity over which one is shown.
         if attrs.get('photo'):
             attrs['photo_url'] = ''
+
+        # The map pin is either complete or absent: half a coordinate cannot be
+        # plotted, and the two fields are always saved together from the form.
+        latitude = attrs.get('latitude', getattr(self.instance, 'latitude', None))
+        longitude = attrs.get('longitude', getattr(self.instance, 'longitude', None))
+        if (latitude is None) != (longitude is None):
+            raise serializers.ValidationError({
+                'latitude': 'Set both the latitude and longitude of the center, or clear the pin.',
+            })
+        if latitude is not None and not (-90 <= latitude <= 90):
+            raise serializers.ValidationError({'latitude': 'Latitude must be between -90 and 90.'})
+        if longitude is not None and not (-180 <= longitude <= 180):
+            raise serializers.ValidationError({'longitude': 'Longitude must be between -180 and 180.'})
+
+        # A linked account owns the contact details: the center always shows
+        # that person's real name and the number on their account, so the two
+        # text fields can never drift or be typed over.
+        if 'contact_person_account' in attrs:
+            account = attrs['contact_person_account']
+            if account is None:
+                attrs['contact_person'] = ''
+                attrs['contact_number'] = ''
+            else:
+                request = self.context.get('request')
+                center_barangay_id = getattr(self.instance, 'barangay_id', None)
+                if center_barangay_id is None and request is not None:
+                    center_barangay_id = getattr(request.user, 'barangay_id', None)
+                if (
+                    center_barangay_id is not None
+                    and account.barangay_id is not None
+                    and account.barangay_id != center_barangay_id
+                ):
+                    raise serializers.ValidationError({
+                        'contact_person_account': 'Choose a contact person from this barangay.',
+                    })
+                attrs['contact_person'] = (
+                    f'{account.first_name} {account.last_name}'.strip() or account.username
+                )[:100]
+                attrs['contact_number'] = (account.contact_number or '')[:20]
         return attrs
 
 

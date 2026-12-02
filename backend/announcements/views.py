@@ -6,14 +6,14 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from core.choices import AuditAction, DeliveryStatus, SMSStatus, UserRole
+from core.choices import AuditAction, DeliveryStatus, RecipientType, SMSStatus, UserRole
 from core.utils import write_audit_log
 from accounts.permissions import IsBarangaySecretary
 from households.models import Household
 
 from .models import Announcement, SMSLog, SMSNotification
 from .permissions import AnnouncementPermission, SMSNotificationPermission
-from .serializers import AnnouncementSerializer, AuthorizeSMSSerializer, SMSNotificationSerializer
+from .serializers import AnnouncementSerializer, SMSNotificationSerializer
 from .sms_gateway import send_sms
 
 # Maps Semaphore's own status vocabulary (+ our synthetic 'Simulated') onto
@@ -142,18 +142,15 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
 
 
 class SMSNotificationViewSet(viewsets.ModelViewSet):
-    """
-    Dual-authorization SMS broadcast workflow:
-      1. Secretary: POST /api/sms-notifications/ — STAGES a broadcast
-         (status=Pending, nothing sent yet).
-      2. BDRRMC Chairperson: POST /api/sms-notifications/{id}/authorize/ —
-         the ONLY action that actually triggers sending. Resolves the
-         recipient list, sends each SMS (live or dry-run per
-         settings.SMS_DRY_RUN), writes one SMS_Log row per recipient, and
-         updates the notification's counts/status.
+    """One-step SMS broadcasting.
 
-    No PATCH/PUT/DELETE on staged records — a staged broadcast is either
-    authorized or left pending; it's not edited in place.
+    POST /api/sms-notifications/ both creates the record and sends it: it
+    resolves the recipient households, calls the gateway for each one (live or
+    dry-run per settings.SMS_DRY_RUN), writes one SMSLog row per recipient, and
+    stores the final counts/status. Every barangay official role may send —
+    there is no separate authorization step.
+
+    No PATCH/PUT/DELETE: a broadcast is a delivered record, not an editable one.
     """
     serializer_class = SMSNotificationSerializer
     permission_classes = [SMSNotificationPermission]
@@ -166,46 +163,36 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
             return qs
         return qs.filter(barangay=user.barangay)
 
-    def perform_create(self, serializer):
-        instance = serializer.save(
-            barangay=self.request.user.barangay,
-            status=SMSStatus.PENDING,
-        )
-        write_audit_log(
-            user=self.request.user, action=AuditAction.CREATE,
-            table_affected='sms_notifications', record_id=instance.sms_id, request=self.request,
-        )
+    def _resolve_recipients(self, recipient_type, household_ids, barangay):
+        """Households in this barangay that can actually be texted."""
+        qs = Household.objects.filter(
+            barangay=barangay, is_archived=False,
+        ).exclude(contact_number__isnull=True)
 
-    def _resolve_recipients(self, sms_notification, household_ids=None):
-        qs = Household.objects.filter(barangay=sms_notification.barangay, is_archived=False)
-        recipient_type = sms_notification.recipient_type
+        if recipient_type == RecipientType.CUSTOM:
+            requested = [str(household_id) for household_id in (household_ids or [])]
+            available = {str(household.household_id): household for household in qs}
+            unknown = [household_id for household_id in requested if household_id not in available]
+            if unknown:
+                raise ValidationError({
+                    'household_ids': [
+                        'One or more selected households are not registered in your barangay.',
+                    ],
+                })
+            candidates = [available[household_id] for household_id in requested]
+        elif recipient_type == RecipientType.ALL:
+            candidates = list(qs)
+        else:
+            priority = RECIPIENT_TYPE_TO_PRIORITY.get(recipient_type)
+            candidates = list(qs.filter(evacuation_priority=priority))
 
-        if recipient_type == 'All':
-            return qs
-        if recipient_type == 'Custom':
-            return qs.filter(household_id__in=household_ids) if household_ids else qs.none()
+        # A household with no contact number cannot receive the text; counting
+        # it as a recipient would report a failure that the official cannot fix
+        # from this screen.
+        return [household for household in candidates if (household.contact_number or '').strip()]
 
-        priority = RECIPIENT_TYPE_TO_PRIORITY.get(recipient_type)
-        return qs.filter(evacuation_priority=priority)
-
-    @action(detail=True, methods=['post'])
-    def authorize(self, request, pk=None):
-        sms_notification = self.get_object()
-
-        if sms_notification.status != SMSStatus.PENDING or sms_notification.initiated_by_id:
-            raise ValidationError('This broadcast has already been authorized.')
-
-        serializer = AuthorizeSMSSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        household_ids = serializer.validated_data.get('household_ids')
-
-        # Persist the one-time authorization marker before calling the external
-        # gateway, so a partial failure cannot cause duplicate sends on retry.
-        sms_notification.initiated_by = request.user
-        sms_notification.save(update_fields=['initiated_by', 'updated_at'])
-
-        recipients = list(self._resolve_recipients(sms_notification, household_ids))
-
+    def _dispatch(self, sms_notification, recipients):
+        """Send to every recipient, log each attempt, and store the outcome."""
         sent_count = 0
         failed_count = 0
 
@@ -228,18 +215,46 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
                 failed_count += 1
 
         total = len(recipients)
-        final_status = _broadcast_status(total, sent_count, failed_count)
-
         sms_notification.total_recipients = total
         sms_notification.sent_count = sent_count
         sms_notification.failed_count = failed_count
-        sms_notification.status = final_status
+        sms_notification.status = _broadcast_status(total, sent_count, failed_count)
         sms_notification.sent_at = timezone.now()
         sms_notification.save()
 
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        recipients = self._resolve_recipients(
+            data['recipient_type'],
+            data.get('household_ids'),
+            request.user.barangay,
+        )
+        if not recipients:
+            raise ValidationError({
+                'recipient_type': [
+                    'No household in your barangay matches this selection and has a contact '
+                    'number to text. Update the household records, then try again.',
+                ],
+            })
+
+        sms_notification = SMSNotification.objects.create(
+            barangay=request.user.barangay,
+            subject=data['subject'],
+            message_body=data['message_body'],
+            recipient_type=data['recipient_type'],
+            initiated_by=request.user,
+        )
+        self._dispatch(sms_notification, recipients)
+
         write_audit_log(
-            user=request.user, action=AuditAction.UPDATE,
+            user=request.user, action=AuditAction.CREATE,
             table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
         )
 
-        return Response(SMSNotificationSerializer(sms_notification).data, status=status.HTTP_200_OK)
+        return Response(
+            SMSNotificationSerializer(sms_notification).data,
+            status=status.HTTP_201_CREATED,
+        )

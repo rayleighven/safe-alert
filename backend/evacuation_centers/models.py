@@ -12,11 +12,31 @@ class EvacuationCenter(models.Model):
     barangay = models.ForeignKey(Barangay, on_delete=models.PROTECT, related_name='evacuation_centers')
     name = models.CharField(max_length=100)
     address = models.TextField()
+    # Pin location, picked on the map in the form (see MapLocationPicker).
+    # Optional: centers encoded before the map existed keep working without it.
+    latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, blank=True, null=True,
+        help_text='Latitude of the center, set by clicking the map when the center is encoded.',
+    )
+    longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, blank=True, null=True,
+        help_text='Longitude of the center, set by clicking the map when the center is encoded.',
+    )
     capacity = models.IntegerField()
     current_occupancy = models.IntegerField(default=0)
     status = models.CharField(max_length=20, choices=CenterStatus.choices, default=CenterStatus.ACTIVE)
     contact_person = models.CharField(max_length=100, blank=True, null=True)
     contact_number = models.CharField(max_length=20, blank=True, null=True)
+    # When set, contact_person/contact_number above are kept in step with this
+    # account (real name + the number on the account) and cannot be typed in.
+    contact_person_account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='evacuation_centers_as_contact',
+        blank=True,
+        null=True,
+        help_text='Barangay account whose name and contact number identify this center\'s contact person.',
+    )
     photo = models.ImageField(upload_to='evacuation_center_photos/', blank=True, null=True)
     photo_url = models.URLField(blank=True, null=True)
     managed_by = models.ForeignKey(

@@ -12,6 +12,12 @@ function localIsoDate() {
 }
 
 function messageFor(control) {
+  // Drop the previous custom error before reading the field's validity state:
+  // `validity.valid` is false while a custom error is set, so a message left
+  // over from an earlier check used to report itself again on every later
+  // check. A field that once showed "This field is required." therefore kept
+  // showing it, and could never become valid, even after the value was typed.
+  control.setCustomValidity('')
   if (isBlank(control.value)) return 'This field is required.'
   if (control.type === 'date' && control.value > localIsoDate()) {
     return 'This date cannot be in the future.'
@@ -20,22 +26,38 @@ function messageFor(control) {
   return ''
 }
 
-function setFieldState(control, showMessage = false) {
-  if (!control.required || control.disabled || control.type === 'hidden') return true
-  const message = messageFor(control)
-  control.setCustomValidity(message)
-  let help = control.parentElement?.querySelector(`:scope > .${MESSAGE_CLASS}[data-for="${control.id}"]`)
-  if (!control.id) control.id = `required-${crypto.randomUUID()}`
-  if (!help) {
+function shouldValidate(control) {
+  return Boolean(control.required) && !control.disabled && control.type !== 'hidden'
+}
+
+function messageElementFor(control, create) {
+  if (!control.id) {
+    const suffix = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    control.id = `required-field-${suffix}`
+  }
+  let help = control.parentElement?.querySelector(`:scope > .${MESSAGE_CLASS}[data-for="${control.id}"]`) || null
+  if (!help && create) {
     help = document.createElement('p')
     help.className = `${MESSAGE_CLASS} mt-1 text-xs text-red-600`
     help.dataset.for = control.id
     help.setAttribute('role', 'alert')
+    help.hidden = true
     control.insertAdjacentElement('afterend', help)
   }
-  help.textContent = showMessage ? message : ''
-  help.hidden = !showMessage || !message
-  control.setAttribute('aria-invalid', String(Boolean(message)))
+  return help
+}
+
+function setFieldState(control, showMessage = false) {
+  const validate = shouldValidate(control)
+  const message = validate ? messageFor(control) : ''
+  control.setCustomValidity(validate ? message : '')
+  const help = messageElementFor(control, validate)
+  if (help) {
+    help.textContent = showMessage ? message : ''
+    help.hidden = !help.textContent
+  }
+  if (message) control.setAttribute('aria-invalid', 'true')
+  else control.removeAttribute('aria-invalid')
   return !message
 }
 

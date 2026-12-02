@@ -19,9 +19,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from axes.models import AccessAttempt
-from core.choices import AuditAction
-from core.utils import get_client_ip, write_audit_log
+from core.choices import AuditAction, UserRole, UserStatus
 from core.email_service import send_email
+from core import email_templates
+from core.utils import get_client_ip, write_audit_log
 
 from .models import PasswordResetCode, User
 from .permissions import IsBarangaySecretary
@@ -169,28 +170,40 @@ class ChangePasswordView(APIView):
 
 
 class PasswordResetRequestView(APIView):
-    """Issue a short-lived, single-use code without exposing account existence."""
+    """Send a short-lived, single-use reset code to a registered account.
+
+    The submitted address must belong to an account: an unknown or inactive
+    account is rejected with a clear message instead of silently pretending the
+    code was sent, so a typo is obvious to the person filling in the form.
+    """
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'password_reset_request'
 
-    GENERIC_RESPONSE = {'detail': 'If an active account uses that email address, a reset code has been sent.'}
-
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data['email']
 
-        # Do not reveal whether the submitted address belongs to an account.
-        user = User.objects.filter(
-            email__iexact=serializer.validated_data['email'],
-            is_active=True,
-            status='Active',
-        ).first()
-        if not user or settings.EMAIL_DRY_RUN or not settings.EMAIL_HOST:
-            return Response(self.GENERIC_RESPONSE, status=status.HTTP_200_OK)
+        user = User.objects.filter(email__iexact=email).order_by('date_joined').first()
+        if not user:
+            raise ValidationError({
+                'email': ['No SAFE-ALERT account is registered with this email address.'],
+            })
+        if not user.is_active or user.status != UserStatus.ACTIVE:
+            raise ValidationError({
+                'email': ['This account is not active. Ask your Barangay Secretary to reactivate it.'],
+            })
+
+        if settings.EMAIL_DRY_RUN or not settings.EMAIL_HOST:
+            return Response(
+                {'detail': 'Email delivery is not configured on this server, so no reset code was sent.'},
+                status=status.HTTP_200_OK,
+            )
 
         otp = f'{secrets.randbelow(1_000_000):06d}'
-        expires_at = timezone.now() + timedelta(minutes=settings.PASSWORD_RESET_OTP_TTL_MINUTES)
+        expires_in = settings.PASSWORD_RESET_OTP_TTL_MINUTES
+        expires_at = timezone.now() + timedelta(minutes=expires_in)
         with transaction.atomic():
             PasswordResetCode.objects.filter(user=user, used_at__isnull=True).update(used_at=timezone.now())
             reset_code = PasswordResetCode.objects.create(
@@ -198,19 +211,24 @@ class PasswordResetRequestView(APIView):
                 code_hash=make_password(otp),
                 expires_at=expires_at,
             )
+            content = email_templates.password_reset_email(user=user, otp=otp, expires_minutes=expires_in)
             result = send_email(
-                subject='Your SAFE-ALERT password reset code',
-                message=(
-                    f'Your SAFE-ALERT password reset code is: {otp}\n\n'
-                    f'This code expires in {settings.PASSWORD_RESET_OTP_TTL_MINUTES} minutes. '
-                    'If you did not request a password reset, you can ignore this email.'
-                ),
+                subject=content['subject'],
+                message=content['text'],
+                html_message=content['html'],
+                inline_images=content['inline_images'],
                 recipients=[user.email],
             )
             if result['status'] != 'Sent':
                 # Do not leave a usable OTP behind when email delivery fails.
                 reset_code.delete()
-        return Response(self.GENERIC_RESPONSE, status=status.HTTP_200_OK)
+                raise ValidationError({
+                    'email': ['The reset code could not be emailed right now. Please try again shortly.'],
+                })
+        return Response(
+            {'detail': f'A six-digit reset code has been sent to {user.email}.'},
+            status=status.HTTP_200_OK,
+        )
 
 
 class PasswordResetConfirmView(APIView):
@@ -284,15 +302,14 @@ class UserAdminViewSet(viewsets.ModelViewSet):
 
     @staticmethod
     def _send_account_credentials(user, password):
+        # Same dark security-email design as the password reset code, with the
+        # generated username and temporary password in the highlighted panel.
+        content = email_templates.account_credentials_email(user=user, password=password)
         return send_email(
-            subject='Your SAFE-ALERT account credentials',
-            message=(
-                'A SAFE-ALERT account has been created for you.\n\n'
-                f'Username: {user.username}\n'
-                f'Temporary password: {password}\n\n'
-                'If you did not request a SAFE-ALERT account, contact your Barangay Secretary.\n'
-                'You will be asked to choose your own password the first time you sign in.'
-            ),
+            subject=content['subject'],
+            message=content['text'],
+            html_message=content['html'],
+            inline_images=content['inline_images'],
             recipients=[user.email],
         )
 
@@ -358,6 +375,12 @@ class UserAdminViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def archive(self, request, pk=None):
         user = self.get_object()
+        # The Secretary account is what manages the barangay; deactivating it
+        # would leave the barangay with nobody able to administer accounts.
+        if user.role == UserRole.BARANGAY_SECRETARY:
+            raise ValidationError({
+                'detail': 'The Barangay Secretary account cannot be archived or deactivated.',
+            })
         user.status = 'Archived'
         user.is_active = False
         user.save()

@@ -44,6 +44,18 @@ class User(AbstractUser):
         help_text='Purok associated with this account. For Residents this matches their household; '
                    'for Barangay Healthworkers it identifies their assigned area.',
     )
+    contact_number = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        help_text='Mobile number for this account. Evacuation centers use it when this account '
+                   'is chosen as the center\'s contact person.',
+    )
+    username_changed_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text='When the owner last changed their username (allowed once every 30 days).',
+    )
 
     # Required overrides so this custom user model doesn't clash with
     # Django's default auth.User reverse accessors for groups/permissions.

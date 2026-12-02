@@ -1,7 +1,16 @@
 import api from './api'
 
-export function listCenters() {
-  return api.get('/evacuation-centers/')
+// `params` ({ barangay }) is only meaningful for the MDRRMO Officer; other
+// callers pass nothing and keep the previous behaviour.
+export function listCenters(params) {
+  return params ? api.get('/evacuation-centers/', { params }) : api.get('/evacuation-centers/')
+}
+
+// Barangay staff accounts, for the center form's contact-person dropdown.
+export function listContactCandidates(params) {
+  return params
+    ? api.get('/evacuation-centers/contact-candidates/', { params })
+    : api.get('/evacuation-centers/contact-candidates/')
 }
 
 export function listArchivedCenters() {

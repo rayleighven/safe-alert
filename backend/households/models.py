@@ -12,8 +12,12 @@ class Household(TimeStampedModel, ArchivableModel):
     barangay = models.ForeignKey(Barangay, on_delete=models.PROTECT, related_name='households')
     household_number = models.CharField(max_length=20, unique=True)
     head_of_family = models.CharField(max_length=100)
-    contact_number = models.CharField(max_length=20)
-    address = models.TextField()
+    # Kept in sync from the head of the family's own contact number, because the
+    # SMS broadcast addresses the household through it.
+    contact_number = models.CharField(max_length=20, blank=True, default='')
+    # Households are located by purok; a free-text address is optional and no
+    # longer asked for during registration.
+    address = models.TextField(blank=True, default='')
     purok = models.CharField(max_length=50)
     total_members = models.IntegerField()
     # evacuation_priority / priority_score are written by the CART algorithm (Phase 3),
@@ -54,15 +58,34 @@ class HouseholdMember(TimeStampedModel, ArchivableModel):
     member_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     household = models.ForeignKey(Household, on_delete=models.CASCADE, related_name='members')
     full_name = models.CharField(max_length=100)
+    email = models.EmailField(
+        max_length=254, blank=True, null=True,
+        help_text='Required for the head of the family so the household can receive '
+                   'credentials and advisories; optional for other members.',
+    )
+    contact_number = models.CharField(
+        max_length=20, blank=True, null=True,
+        help_text="This member's mobile number. The head of the family's number is also "
+                   'used as the household contact for SMS broadcasts.',
+    )
     birth_date = models.DateField(null=True, blank=True)
     age = models.IntegerField()
     sex = models.CharField(max_length=10, choices=Sex.choices)
     relationship = models.CharField(max_length=50)
     occupation = models.CharField(max_length=100, blank=True, null=True)
+    # Health/sectoral flags are recorded by the Barangay Healthworker, not by the
+    # Secretary who registers the household. Senior citizen and child are seeded
+    # from the birth date at registration; PWD, pregnant and other flags come from
+    # the BHW's assessment.
     is_senior_citizen = models.BooleanField(default=False)
     is_pwd = models.BooleanField(default=False)
     is_pregnant = models.BooleanField(default=False)
     is_child = models.BooleanField(default=False)
+    other_flag = models.CharField(
+        max_length=100, blank=True, null=True,
+        help_text='Any other sectoral flag the Barangay Healthworker recorded '
+                   '(OFW, solo parent, out-of-school youth, ...).',
+    )
 
     class Meta:
         db_table = 'household_members'
