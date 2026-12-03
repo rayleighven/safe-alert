@@ -167,6 +167,13 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/hazard-maps/noah/:hazard',
+    name: 'hazard-map-noah',
+    // The built-in Project NOAH dataset, opened without creating a map record.
+    component: () => import('@/views/maps/HazardMapInteractiveView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/hazard-maps/:id/interactive',
     name: 'hazard-map-interactive',
     // Lazy-loaded: pulls in MapLibre GL, which is large and only needed here.

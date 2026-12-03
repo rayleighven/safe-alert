@@ -28,6 +28,44 @@
       </div>
     </header>
 
+    <!-- Project NOAH built-in hazard layers: always available, no map record needed -->
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" aria-labelledby="noah-section-title">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="noah-section-title" class="text-base font-bold text-slate-900">Project NOAH Hazard Maps</h2>
+          <p class="mt-0.5 text-xs text-slate-500">
+            Official flood, landslide, debris flow and storm surge layers from the UP Resilience Institute, opened straight in the interactive map.
+          </p>
+        </div>
+        <a
+          :href="NOAH_WEBSITE_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+        >
+          <span>Project NOAH website</span>
+          <span aria-hidden="true">&nearr;</span>
+        </a>
+      </div>
+
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <router-link
+          v-for="hazardType in NOAH_HAZARD_TYPE_LIST"
+          :key="hazardType"
+          :to="{ name: 'hazard-map-noah', params: { hazard: hazardSlug(hazardType) } }"
+          class="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3.5 transition-colors hover:border-blue-300 hover:bg-blue-50/50"
+        >
+          <span>
+            <span class="block text-sm font-bold text-slate-900 group-hover:text-blue-700">{{ hazardType }}</span>
+            <span class="mt-0.5 block text-xs text-slate-500">
+              {{ NOAH_HAZARD_LAYERS[hazardType].length }} layer(s) &middot; interactive map
+            </span>
+          </span>
+          <span aria-hidden="true" class="text-lg font-bold text-slate-400 group-hover:text-blue-600">&rarr;</span>
+        </router-link>
+      </div>
+    </section>
+
     <!-- MDRRMO Officer: pick a barangay before any maps are listed -->
     <section v-if="isMdrrmo && !selectedBarangayId" class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
       <h2 class="text-base font-bold text-slate-900">Choose a barangay</h2>
@@ -191,7 +229,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as coreApi from '@/services/coreApi'
 import * as mapsApi from '@/services/mapsApi'
-import { NOAH_HAZARD_LAYERS } from '@/services/noahHazardLayers'
+import {
+  NOAH_HAZARD_LAYERS,
+  NOAH_HAZARD_TYPE_LIST,
+  NOAH_WEBSITE_URL,
+  hazardSlug,
+} from '@/services/noahHazardLayers'
 
 const route = useRoute()
 const router = useRouter()

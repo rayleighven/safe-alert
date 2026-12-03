@@ -30,6 +30,20 @@ export const HAZARD_SEVERITY_COLORS = {
   3: '#ef4444', // High
 }
 
+// The built-in datasets are opened straight from the hazard map page, so each
+// hazard type gets a URL-safe slug for its own route (/hazard-maps/noah/flood).
+export const NOAH_HAZARD_TYPE_LIST = Object.keys(NOAH_HAZARD_LAYERS)
+
+export const NOAH_WEBSITE_URL = 'https://noah.up.edu.ph/know-your-hazards'
+
+export function hazardSlug(hazardType) {
+  return String(hazardType || '').trim().toLowerCase().replace(/\s+/g, '-')
+}
+
+export function hazardTypeFromSlug(slug) {
+  return NOAH_HAZARD_TYPE_LIST.find((hazardType) => hazardSlug(hazardType) === slug) || ''
+}
+
 export const HAZARD_SEVERITY_LABELS = {
   1: 'Low',
   2: 'Medium',

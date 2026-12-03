@@ -40,10 +40,9 @@
               v-model="form.source"
               type="text"
               required
-              placeholder="e.g. Project NOAH"
+              placeholder="e.g. PHIVOLCS, Barangay DRRM plan"
               class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <p class="mt-1 text-xs text-slate-500">For a built-in interactive dataset, enter exactly <strong>Project NOAH</strong>.</p>
           </div>
         </div>
 
@@ -76,10 +75,7 @@
             placeholder="https://noah.up.edu.ph/..."
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
-          <p class="mt-1 text-xs text-slate-500">
-            <template v-if="hasBuiltInNoahLayer">The interactive Project NOAH dataset is loaded automatically. A URL or image is optional.</template>
-            <template v-else>Provide a map URL or upload an image.</template>
-          </p>
+          <p class="mt-1 text-xs text-slate-500">Provide a map URL or upload an image.</p>
         </div>
 
         <div>
@@ -125,7 +121,6 @@ const errorMessage = ref('')
 const imageFile = ref(null)
 const imagePreview = ref('')
 const imageError = ref('')
-const BUILT_IN_NOAH_TYPES = ['Flood', 'Storm Surge', 'Landslide']
 
 const form = reactive({
   map_title: '',
@@ -135,10 +130,8 @@ const form = reactive({
   description: '',
 })
 
-const hasBuiltInNoahLayer = computed(() => (
-  form.source.trim() === 'Project NOAH' && BUILT_IN_NOAH_TYPES.includes(form.hazard_type)
-))
-const mapUrlRequired = computed(() => !hasBuiltInNoahLayer.value && !imagePreview.value)
+// A map needs something to show: an uploaded image makes the URL optional.
+const mapUrlRequired = computed(() => !imagePreview.value)
 
 onMounted(async () => {
   if (isEditMode.value) {
