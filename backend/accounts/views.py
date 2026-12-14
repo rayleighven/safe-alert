@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework import generics, status, viewsets
 from rest_framework.decorators import action
@@ -22,11 +22,13 @@ from axes.models import AccessAttempt
 from core.choices import AuditAction, UserRole, UserStatus
 from core.email_service import send_email
 from core import email_templates
+from core.pagination import StandardResultsSetPagination
 from core.utils import get_client_ip, write_audit_log
 
-from .models import PasswordResetCode, User
+from .models import AuditLog, PasswordResetCode, User
 from .permissions import IsBarangaySecretary
 from .serializers import (
+    AuditLogSerializer,
     ChangePasswordSerializer,
     CreateResidentAccountSerializer,
     CustomTokenObtainPairSerializer,
@@ -74,6 +76,17 @@ def _is_locked_out(username, ip_address):
     return failures >= failure_limit
 
 
+def _blacklist_user_tokens(user):
+    """Revoke every refresh token issued to `user`.
+
+    Access tokens are stateless and short-lived; the JWT authentication class
+    rejects them as soon as the account is no longer active, so blacklisting
+    the refresh tokens is sufficient to end every session.
+    """
+    for token in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=token)
+
+
 class LoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
     permission_classes = [AllowAny]
@@ -109,7 +122,10 @@ class LoginView(TokenObtainPairView):
 
 
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    # A refresh token is itself the credential being revoked. Requiring a
+    # still-valid access token would make logout impossible once the access
+    # token has expired, which is exactly when a session often ends.
+    permission_classes = [AllowAny]
 
     def post(self, request):
         refresh_token = request.data.get('refresh')
@@ -151,8 +167,7 @@ class ChangePasswordView(APIView):
         # A password change must end every existing refresh-token session,
         # including sessions on other devices. Existing access tokens are
         # short-lived (15 minutes) and cannot be revoked statelessly.
-        for token in OutstandingToken.objects.filter(user=request.user):
-            BlacklistedToken.objects.get_or_create(token=token)
+        _blacklist_user_tokens(request.user)
         write_audit_log(
             user=request.user,
             action=AuditAction.UPDATE,
@@ -272,28 +287,105 @@ class PasswordResetConfirmView(APIView):
             user.save(update_fields=['password', 'must_change_password'])
             reset_code.used_at = now
             reset_code.save(update_fields=['used_at'])
-            for token in OutstandingToken.objects.filter(user=user):
-                BlacklistedToken.objects.get_or_create(token=token)
+            _blacklist_user_tokens(user)
 
         return Response({'detail': 'Password reset successfully. You can now sign in.'}, status=status.HTTP_200_OK)
+
+
+# Barangay-level staff accounts: everything except Residents (the MDRRMO Officer
+# is municipal and is never attached to a barangay).
+STAFF_ACCOUNT_ROLES = [
+    UserRole.BARANGAY_SECRETARY,
+    UserRole.BDRRMC_CHAIRPERSON,
+    UserRole.BARANGAY_KAGAWAD_TANOD,
+    UserRole.BARANGAY_HEALTHWORKER,
+]
+
+
+class AccountPagination(StandardResultsSetPagination):
+    """Accounts use the project-wide 50/200 pagination policy."""
 
 
 class UserAdminViewSet(viewsets.ModelViewSet):
     """
     Full account management for the Barangay Secretary: create, list,
     retrieve, update, archive, and restore any user account.
+
+    The list is always paginated; search and tab filters run in SQL before the
+    page is sliced.
     """
     queryset = User.objects.all().order_by('username')
     serializer_class = UserAdminSerializer
     permission_classes = [IsAuthenticated, IsBarangaySecretary]
+    pagination_class = AccountPagination
 
     def get_queryset(self):
         """Never expose accounts outside the requesting secretary's barangay."""
         if not self.request.user.barangay_id:
             return User.objects.none()
-        return User.objects.filter(barangay_id=self.request.user.barangay_id).select_related(
-            'resident_household'
-        ).order_by('username')
+        accounts = User.objects.filter(
+            barangay_id=self.request.user.barangay_id,
+        ).select_related('resident_household')
+        return self._filter_accounts(accounts)
+
+    def _filter_accounts(self, accounts, include_role=True):
+        """Search and tab filters, applied in the database before pagination."""
+        params = self.request.query_params
+
+        search = (params.get('search') or '').strip()
+        if search:
+            accounts = accounts.filter(
+                Q(username__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+                | Q(email__icontains=search)
+                | Q(role__icontains=search)
+                | Q(assigned_purok__icontains=search)
+            )
+
+        purok = (params.get('purok') or '').strip()
+        if purok:
+            accounts = accounts.filter(assigned_purok=purok)
+
+        status_filter = params.get('status')
+        if status_filter in UserStatus.values:
+            accounts = accounts.filter(status=status_filter)
+
+        if include_role:
+            role_group = params.get('role_group')
+            if role_group == 'staff':
+                accounts = accounts.filter(role__in=STAFF_ACCOUNT_ROLES)
+            elif role_group == 'residents':
+                accounts = accounts.filter(role=UserRole.RESIDENT)
+            role = params.get('role')
+            if role in UserRole.values:
+                accounts = accounts.filter(role=role)
+
+        return accounts.order_by('username')
+
+    @action(detail=False, methods=['get'], url_path='role-counts')
+    def role_counts(self, request):
+        """Counts for the Accounts page tabs, respecting the current filters.
+
+        The role tab itself is excluded, so each tab can show how many accounts
+        it would contain under the current search/purok/status selection.
+        """
+        if not request.user.barangay_id:
+            return Response({'total': 0, 'staff': 0, 'residents': 0, 'roles': {}})
+        accounts = User.objects.filter(barangay_id=request.user.barangay_id)
+        accounts = self._filter_accounts(accounts, include_role=False)
+        # The filter helper orders by username; that must be cleared or Django
+        # groups by username as well and every count collapses to 1.
+        by_role = {
+            row['role']: row['total']
+            for row in accounts.order_by().values('role').annotate(total=Count('user_id'))
+        }
+        return Response({
+            'total': sum(by_role.values()),
+            'staff': sum(by_role.get(role, 0) for role in STAFF_ACCOUNT_ROLES),
+            'residents': by_role.get(UserRole.RESIDENT, 0),
+            'roles': by_role,
+        })
 
     def perform_create(self, serializer):
         # Creation needs a custom response when credentials are shown once or
@@ -353,6 +445,10 @@ class UserAdminViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         instance = serializer.save()
+        # Deactivation must end the account's sessions immediately, not when
+        # the refresh token happens to expire. Reactivation issues no tokens.
+        if instance.status != UserStatus.ACTIVE:
+            _blacklist_user_tokens(instance)
         write_audit_log(
             user=self.request.user,
             action=AuditAction.UPDATE,
@@ -384,6 +480,7 @@ class UserAdminViewSet(viewsets.ModelViewSet):
         user.status = 'Archived'
         user.is_active = False
         user.save()
+        _blacklist_user_tokens(user)
         write_audit_log(
             user=request.user,
             action=AuditAction.ARCHIVE,
@@ -420,3 +517,33 @@ class UserAdminViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = self._create_with_credentials(serializer, request)
         return Response(data, status=status.HTTP_201_CREATED)
+
+
+class AuditLogPagination(StandardResultsSetPagination):
+    """Audit entries use the project-wide 50/200 pagination policy."""
+
+
+class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Read-only audit trail for the Barangay Secretary.
+
+    Only entries written by accounts of the secretary's own barangay are
+    listed, so a secretary never sees another barangay's activity. Every other
+    role is refused by the permission class.
+    """
+    serializer_class = AuditLogSerializer
+    permission_classes = [IsAuthenticated, IsBarangaySecretary]
+    pagination_class = AuditLogPagination
+
+    def get_queryset(self):
+        user = self.request.user
+        if not user.barangay_id:
+            return AuditLog.objects.none()
+        entries = AuditLog.objects.select_related('user').filter(user__barangay_id=user.barangay_id)
+        action = self.request.query_params.get('action')
+        if action:
+            entries = entries.filter(action=action)
+        table = self.request.query_params.get('table')
+        if table:
+            entries = entries.filter(table_affected=table)
+        return entries.order_by('-performed_at')

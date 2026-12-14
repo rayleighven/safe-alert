@@ -47,8 +47,22 @@ class EvacuationCenterPermission(BasePermission):
 
 class DisasterPermission(BasePermission):
     """
-    - Barangay Secretary, BDRRMC Chairperson: full CRUD (declare/resolve disasters).
-    - Everyone else (authenticated): read-only.
+    Explicit barangay-isolation and global-disaster policy:
+    - All authenticated roles: read-only for their own barangay's disasters
+      plus municipality-wide (``barangay=None``) disasters (MDRRMO reads all).
+    - MDRRMO Officer: may create, update, and resolve municipality-wide
+      (``barangay=None``) disasters (and update/resolve disasters across the
+      municipality). Cannot hard-delete disasters via the API.
+    - Barangay Secretary, BDRRMC Chairperson: may declare new disasters scoped
+      to their own barangay, and update/resolve ONLY their own barangay's
+      disasters. They cannot modify or resolve municipality-wide disasters or
+      another barangay's disasters, preventing cross-barangay disruption.
+    - Barangay Kagawad/Tanod: may declare a new ongoing disaster scoped to
+      their own barangay while logging a check-in (create only; resolving or
+      editing stays with the Secretary/Chairperson/MDRRMO).
+    - Barangay Healthworker, Resident: read-only.
+    - Hard deletion (DELETE) is disabled for all API users so active or
+      historical evacuation records can never be disrupted or orphaned.
     """
 
     def has_permission(self, request, view):
@@ -56,7 +70,35 @@ class DisasterPermission(BasePermission):
             return False
         if request.method in SAFE_METHODS:
             return True
-        return request.user.role in [UserRole.BARANGAY_SECRETARY, UserRole.BDRRMC_CHAIRPERSON]
+        if request.method == 'DELETE':
+            return False
+        if request.method == 'POST':
+            return request.user.role in [
+                UserRole.MDRRMO_OFFICER,
+                UserRole.BARANGAY_SECRETARY,
+                UserRole.BDRRMC_CHAIRPERSON,
+                UserRole.BARANGAY_KAGAWAD_TANOD,
+            ]
+        return request.user.role in [
+            UserRole.MDRRMO_OFFICER,
+            UserRole.BARANGAY_SECRETARY,
+            UserRole.BDRRMC_CHAIRPERSON,
+        ]
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in SAFE_METHODS:
+            return True
+        if request.method == 'DELETE':
+            return False
+        if request.user.role == UserRole.MDRRMO_OFFICER:
+            return True
+        if request.user.role in [UserRole.BARANGAY_SECRETARY, UserRole.BDRRMC_CHAIRPERSON]:
+            return bool(
+                request.user.barangay_id
+                and obj.barangay_id is not None
+                and obj.barangay_id == request.user.barangay_id
+            )
+        return False
 
 
 class EvacuationRecordPermission(BasePermission):

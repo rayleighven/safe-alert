@@ -1,198 +1,279 @@
 <template>
-  <div class="min-h-screen bg-slate-50">
-    <AppNavBar />
+  <div class="space-y-6 pb-6">
+    <AppPageHeader
+      v-if="!isLoading && center"
+      :title="center.name"
+      :description="center.address"
+      :breadcrumb="[
+        { label: 'SAFE-ALERT', to: { name: 'dashboard' } },
+        { label: 'Evacuation centers', to: '/evacuation-centers' },
+        { label: center.name },
+      ]"
+    >
+      <template #actions>
+        <AppBadge :tone="statusTone(center.status)">{{ center.status }}</AppBadge>
+        <AppButton
+          v-if="canManageCenters"
+          variant="secondary"
+          :to="{ name: 'evacuation-center-edit', params: { id: center.center_id } }"
+        >
+          Edit
+        </AppButton>
+        <AppButton v-if="isSecretary" variant="danger" @click="handleArchive">
+          Archive
+        </AppButton>
+      </template>
+    </AppPageHeader>
 
-    <main v-if="!isLoading && center" class="p-6 max-w-3xl mx-auto">
-      <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <div>
-          <router-link
-            :to="{ name: 'evacuation-centers' }"
-            class="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700"
-          >
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="m14.25 18.75-6.75-6.75 6.75-6.75" />
-            </svg>
-            <span>Back to evacuation centers</span>
-          </router-link>
-          <h1 class="text-2xl font-bold text-slate-800">{{ center.name }}</h1>
-          <p class="text-slate-500">{{ center.address }}</p>
+    <div v-if="!isLoading && center" class="space-y-6">
+      <div v-if="center.photo || center.photo_url" class="overflow-hidden rounded-lg border border-line bg-surface">
+        <ImageWithFallback :src="center.photo || center.photo_url" :alt="`${center.name} photo`" img-class="h-64 w-full object-cover" fallback-class="h-64 w-full" />
+      </div>
+
+      <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Center facts">
+        <div class="rounded-lg border border-line bg-surface p-5">
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Capacity</p>
+          <p class="mt-2 text-2xl font-bold leading-none tracking-tight text-ink tabular-nums">{{ center.capacity }}</p>
         </div>
-        <div class="flex items-center gap-3">
-          <span :class="statusBadgeClass(center.status)" class="px-3 py-1 rounded-full text-sm font-medium">
-            {{ center.status }}
-          </span>
-          <router-link
-            v-if="canManageCenters"
-            :to="{ name: 'evacuation-center-edit', params: { id: center.center_id } }"
-            class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-medium rounded-lg px-3 py-2"
-          >
-            Edit
-          </router-link>
-          <button
-            v-if="isSecretary"
-            @click="handleArchive"
-            class="bg-red-100 hover:bg-red-200 text-red-700 text-sm font-medium rounded-lg px-3 py-2"
-          >
-            Archive
-          </button>
+        <div class="rounded-lg border border-line bg-surface p-5">
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Current occupancy</p>
+          <p class="mt-2 text-2xl font-bold leading-none tracking-tight text-ink tabular-nums">{{ center.current_occupancy }}</p>
+          <AppProgress
+            class="mt-3"
+            :value="occupancyPercent"
+            :label="`${center.name}: ${center.current_occupancy} of ${center.capacity} occupied`"
+          />
         </div>
-      </div>
+        <div class="rounded-lg border border-line bg-surface p-5">
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Contact person</p>
+          <p class="mt-2 text-base font-semibold text-ink">{{ center.contact_person || '—' }}</p>
+        </div>
+        <div class="rounded-lg border border-line bg-surface p-5">
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Contact number</p>
+          <p class="mt-2 text-base font-semibold text-ink">
+            <a
+              v-if="center.contact_number"
+              :href="`tel:${center.contact_number}`"
+              class="rounded-sm underline-offset-4 transition-colors hover:text-navy hover:underline"
+            >{{ center.contact_number }}</a>
+            <span v-else class="font-normal text-ink-faint">Not provided</span>
+          </p>
+        </div>
+      </section>
 
-      <div v-if="center.photo || center.photo_url" class="mb-6 overflow-hidden rounded-xl bg-white shadow-sm">
-        <ImageWithFallback :src="center.photo || center.photo_url" :alt="`${center.name} photo`" img-class="h-56 w-full object-cover" fallback-class="h-56 w-full" />
-      </div>
-
-      <div class="bg-white rounded-xl shadow-sm p-6 mb-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-        <div><span class="text-slate-500">Capacity</span><p class="text-slate-800">{{ center.capacity }}</p></div>
-        <div><span class="text-slate-500">Current Occupancy</span><p class="text-slate-800">{{ center.current_occupancy }}</p></div>
-        <div><span class="text-slate-500">Contact Person</span><p class="text-slate-800">{{ center.contact_person || 'â€”' }}</p></div>
-        <div><span class="text-slate-500">Contact Number</span><p class="text-slate-800"><a v-if="center.contact_number" :href="`tel:${center.contact_number}`" class="hover:text-blue-700">{{ center.contact_number }}</a><span v-else>Not provided</span></p></div>
-      </div>
-
-      <div v-if="center.latitude && center.longitude" class="bg-white rounded-xl shadow-sm p-6 mb-6">
-        <h2 class="text-lg font-semibold text-slate-800 mb-3">Center location</h2>
-        <MapLocationPicker :latitude="center.latitude" :longitude="center.longitude" readonly :height="260" />
+      <div v-if="center.latitude && center.longitude" class="rounded-lg border border-line bg-surface p-5 sm:p-6">
+        <h2 class="text-lg font-semibold tracking-tight text-ink">Center location</h2>
+        <div class="mt-3">
+          <MapLocationPicker :latitude="center.latitude" :longitude="center.longitude" readonly :height="260" />
+        </div>
       </div>
 
       <!-- How to get there: turn-by-turn guidance is handed to the resident's own map app -->
-      <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
-        <h2 class="text-lg font-semibold text-slate-800 mb-1">How to get there</h2>
-        <p class="text-sm text-slate-600">{{ center.address }}</p>
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-          <a
-            :href="directionsUrl('walking')"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-600"
-          >
+      <div class="rounded-lg border border-line bg-surface p-5 sm:p-6">
+        <h2 class="text-lg font-semibold tracking-tight text-ink">How to get there</h2>
+        <p class="mt-1 text-sm text-ink-muted">{{ center.address }}</p>
+
+        <div class="mt-4 flex flex-wrap items-center gap-2.5">
+          <AppButton :href="directionsUrl('walking')" target="_blank" rel="noopener noreferrer">
             Walk there
-          </a>
-          <a
-            :href="directionsUrl('driving')"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
-          >
+          </AppButton>
+          <AppButton variant="secondary" :href="directionsUrl('driving')" target="_blank" rel="noopener noreferrer">
             Drive there
-          </a>
-          <button
-            type="button"
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+          </AppButton>
+          <AppButton
+            variant="ghost"
             :disabled="isMeasuringDistance"
+            :loading="isMeasuringDistance"
             @click="measureDistance"
           >
-            {{ isMeasuringDistance ? 'Locating...' : 'Distance from me' }}
-          </button>
+            {{ isMeasuringDistance ? 'Locating…' : 'Distance from me' }}
+          </AppButton>
         </div>
-        <p v-if="distanceMessage" class="mt-3 text-sm font-semibold text-slate-700">{{ distanceMessage }}</p>
-        <p v-if="distanceError" class="mt-3 text-sm text-red-600" role="alert">{{ distanceError }}</p>
-        <p v-if="!hasCoordinates" class="mt-2 text-xs text-slate-500">
+
+        <p v-if="distanceMessage" class="mt-3 text-sm font-semibold text-ink">{{ distanceMessage }}</p>
+        <AppAlert v-if="distanceError" tone="danger" class="mt-3">{{ distanceError }}</AppAlert>
+        <p v-if="!hasCoordinates" class="mt-3 text-sm text-ink-muted">
           This center has no map pin yet, so the directions open a search for its address instead.
         </p>
       </div>
 
       <!-- Kagawad quick update: capacity/occupancy/status only -->
-      <div v-if="isKagawad" class="bg-white rounded-xl shadow-sm p-6 mb-6">
-        <h2 class="text-lg font-semibold text-slate-800 mb-4">Update Capacity / Occupancy / Status</h2>
-        <form @submit.prevent="handleKagawadUpdate" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div v-if="isKagawad" class="rounded-lg border border-line bg-surface p-5 sm:p-6">
+        <h2 class="text-lg font-semibold tracking-tight text-ink">Update capacity, occupancy, or status</h2>
+        <form class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3" @submit.prevent="handleKagawadUpdate">
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Capacity</label>
-            <input v-model.number="quickForm.capacity" type="number" min="1" required class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <label :class="[labelBase, 'mb-1.5']" for="quick-capacity">Capacity</label>
+            <input id="quick-capacity" v-model.number="quickForm.capacity" type="number" min="1" required :class="[controlBase, 'h-12']" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Current Occupancy</label>
-            <input v-model.number="quickForm.current_occupancy" type="number" min="0" required class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <label :class="[labelBase, 'mb-1.5']" for="quick-occupancy">Current occupancy</label>
+            <input id="quick-occupancy" v-model.number="quickForm.current_occupancy" type="number" min="0" required :class="[controlBase, 'h-12']" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Status</label>
-            <select v-model="quickForm.status" required class="w-full rounded-lg border border-slate-300 px-3 py-2">
+            <label :class="[labelBase, 'mb-1.5']" for="quick-status">Status</label>
+            <select id="quick-status" v-model="quickForm.status" required :class="[controlBase, 'h-12']">
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
-              <option value="Under Maintenance">Under Maintenance</option>
+              <option value="Under Maintenance">Under maintenance</option>
             </select>
           </div>
-          <p v-if="quickUpdateMessage" :class="quickUpdateSuccess ? 'text-green-600' : 'text-red-600'" class="col-span-3 text-sm">
+
+          <AppAlert v-if="quickUpdateMessage" :tone="quickUpdateSuccess ? 'ok' : 'danger'" class="sm:col-span-3">
             {{ quickUpdateMessage }}
-          </p>
-          <button
-            type="submit"
-            :disabled="isSavingQuick"
-            class="col-span-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white rounded-lg px-4 py-2 text-sm w-fit"
-          >
-            {{ isSavingQuick ? 'Saving...' : 'Update' }}
-          </button>
+          </AppAlert>
+
+          <div class="sm:col-span-3">
+            <AppButton type="submit" :disabled="isSavingQuick" :loading="isSavingQuick">
+              {{ isSavingQuick ? 'Saving…' : 'Update' }}
+            </AppButton>
+          </div>
         </form>
       </div>
 
       <!-- Evacuation records are restricted operational data, not resident center information. -->
-      <div v-if="!isResident" class="bg-white rounded-xl shadow-sm p-6">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="text-lg font-semibold text-slate-800">Evacuation Records</h2>
-          <button v-if="canLogRecords" @click="showRecordForm = !showRecordForm" class="text-sm text-blue-600 hover:text-blue-700">
-            {{ showRecordForm ? 'Cancel' : '+ Log Check-in' }}
-          </button>
+      <div v-if="!isResident" class="rounded-lg border border-line bg-surface p-5 sm:p-6">
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+          <div>
+            <h2 class="text-lg font-semibold tracking-tight text-ink">Evacuation records</h2>
+            <p class="mt-0.5 text-sm text-ink-muted">Households checked in at this center.</p>
+          </div>
+          <AppButton
+            v-if="canLogRecords"
+            :variant="showRecordForm ? 'secondary' : 'primary'"
+            size="sm"
+            @click="showRecordForm = !showRecordForm"
+          >
+            {{ showRecordForm ? 'Cancel' : '+ Log check-in' }}
+          </AppButton>
         </div>
 
-        <form v-if="showRecordForm" @submit.prevent="handleAddRecord" class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 p-4 bg-slate-50 rounded-lg">
-          <select v-model="recordForm.disaster" required class="rounded-lg border border-slate-300 px-3 py-2">
-            <option value="" disabled>Select Disaster</option>
-            <option v-for="d in disasters" :key="d.disaster_id" :value="d.disaster_id">{{ d.name }} ({{ d.status }})</option>
-          </select>
-          <select v-model="recordForm.household" required class="rounded-lg border border-slate-300 px-3 py-2">
-            <option value="" disabled>Select Household</option>
-            <option v-for="h in households" :key="h.household_id" :value="h.household_id">
-              {{ h.household_number }} - {{ h.head_of_family }}
-            </option>
-          </select>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="recordForm.has_water" /> Water available</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="recordForm.has_electricity" /> Electricity available</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="recordForm.has_medical" /> Medical support available</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="recordForm.has_food" /> Food available</label>
-          <p v-if="recordFormError" class="col-span-2 text-sm text-red-600">{{ recordFormError }}</p>
-          <button type="submit" class="col-span-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-4 py-2 text-sm">Log Check-in</button>
+        <form
+          v-if="showRecordForm"
+          class="mt-4 grid grid-cols-1 gap-3 rounded-md border border-line bg-sunken p-4 sm:grid-cols-2"
+          @submit.prevent="handleAddRecord"
+        >
+          <div class="sm:col-span-2">
+            <label class="sr-only" for="record-disaster">Disaster</label>
+            <select
+              id="record-disaster"
+              v-model="recordForm.disaster"
+              required
+              :class="[controlBase, 'h-12']"
+              @change="handleDisasterChange"
+            >
+              <option value="" disabled>Select disaster</option>
+              <option v-for="d in disasters" :key="d.disaster_id" :value="d.disaster_id">{{ d.name }} ({{ d.status }})</option>
+              <option value="__add__">+ Add new disaster…</option>
+            </select>
+
+            <div v-if="showNewDisaster" class="mt-2 rounded-md border border-line bg-surface p-3">
+              <div class="grid gap-2 sm:grid-cols-2">
+                <div>
+                  <label for="new-disaster-name" class="mb-1 block text-xs font-semibold text-ink-secondary">Disaster name</label>
+                  <input
+                    id="new-disaster-name"
+                    v-model="newDisaster.name"
+                    type="text"
+                    maxlength="255"
+                    placeholder="e.g. Typhoon Odette"
+                    :class="[controlBase, 'h-11']"
+                  />
+                </div>
+                <div>
+                  <label for="new-disaster-type" class="mb-1 block text-xs font-semibold text-ink-secondary">Type</label>
+                  <select id="new-disaster-type" v-model="newDisaster.type" :class="[controlBase, 'h-11']">
+                    <option v-for="type in DISASTER_TYPES" :key="type" :value="type">{{ type }}</option>
+                  </select>
+                </div>
+              </div>
+              <AppAlert v-if="newDisasterError" tone="danger" class="mt-2">{{ newDisasterError }}</AppAlert>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <AppButton size="sm" :loading="isCreatingDisaster" @click="saveNewDisaster">Add disaster</AppButton>
+                <AppButton size="sm" variant="secondary" @click="cancelNewDisaster">Cancel</AppButton>
+              </div>
+            </div>
+          </div>
+          <div class="sm:col-span-2">
+            <HouseholdPicker
+              v-model="recordForm.household"
+              :initial-household="selectedHousehold"
+              label="Household"
+              field-id="record-household"
+              @select="onHouseholdSelected"
+            />
+          </div>
+
+          <div class="flex flex-col gap-2.5 sm:col-span-2 sm:flex-row sm:flex-wrap sm:gap-x-6">
+            <label class="flex min-h-11 items-center gap-2 text-sm text-ink-secondary">
+              <input v-model="recordForm.has_water" type="checkbox" class="h-4 w-4 accent-navy" /> Water available
+            </label>
+            <label class="flex min-h-11 items-center gap-2 text-sm text-ink-secondary">
+              <input v-model="recordForm.has_electricity" type="checkbox" class="h-4 w-4 accent-navy" /> Electricity available
+            </label>
+            <label class="flex min-h-11 items-center gap-2 text-sm text-ink-secondary">
+              <input v-model="recordForm.has_medical" type="checkbox" class="h-4 w-4 accent-navy" /> Medical support available
+            </label>
+            <label class="flex min-h-11 items-center gap-2 text-sm text-ink-secondary">
+              <input v-model="recordForm.has_food" type="checkbox" class="h-4 w-4 accent-navy" /> Food available
+            </label>
+          </div>
+
+          <AppAlert v-if="recordFormError" tone="danger" class="sm:col-span-2">{{ recordFormError }}</AppAlert>
+
+          <div class="sm:col-span-2">
+            <AppButton type="submit">Log check-in</AppButton>
+          </div>
         </form>
 
-        <table class="w-full text-sm">
-          <thead class="text-left text-slate-500">
-            <tr>
-              <th class="py-2">Household</th>
-              <th class="py-2">Disaster</th>
-              <th class="py-2">Status</th>
-              <th class="py-2">Entered</th>
-              <th class="py-2"></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="record in centerRecords" :key="record.record_id" class="border-t border-slate-100">
-              <td class="py-2">{{ householdLabel(record.household) }}</td>
-              <td class="py-2">{{ disasterLabel(record.disaster) }}</td>
-              <td class="py-2">
-                <span
-                  :class="record.entry_status === 'Checked-in' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'"
-                  class="px-2 py-1 rounded-full text-xs font-medium"
-                >
-                  {{ record.entry_status }}
-                </span>
-              </td>
-              <td class="py-2">{{ formatDate(record.entered_at) }}</td>
-              <td class="py-2">
-                <button
-                  v-if="canLogRecords && record.entry_status === 'Checked-in'"
-                  @click="handleDischarge(record)"
-                  class="text-xs text-blue-600 hover:text-blue-700"
-                >
-                  Mark Departed
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="centerRecords.length === 0" class="text-slate-400 text-sm">No evacuation records for this center yet.</p>
+        <div v-if="centerRecords.length" class="mt-4 overflow-x-auto">
+          <table class="w-full min-w-[38rem] text-left text-sm">
+            <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
+              <tr>
+                <th scope="col" class="px-3 py-3">Household</th>
+                <th scope="col" class="px-3 py-3">Disaster</th>
+                <th scope="col" class="px-3 py-3">Status</th>
+                <th scope="col" class="px-3 py-3">Entered</th>
+                <th scope="col" class="px-3 py-3"></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              <tr v-for="record in centerRecords" :key="record.record_id" class="transition-colors hover:bg-sunken">
+                <td class="px-3 py-3.5 font-medium text-ink">{{ record.household_label || householdLabel(record.household) }}</td>
+                <td class="px-3 py-3.5 text-ink-secondary">{{ disasterLabel(record.disaster) }}</td>
+                <td class="px-3 py-3.5">
+                  <AppBadge :tone="record.entry_status === 'Checked-in' ? 'ok' : 'neutral'">
+                    {{ record.entry_status }}
+                  </AppBadge>
+                </td>
+                <td class="px-3 py-3.5 text-ink-muted">{{ formatDate(record.entered_at) }}</td>
+                <td class="px-3 py-3.5 text-right">
+                  <button
+                    v-if="canLogRecords && record.entry_status === 'Checked-in'"
+                    type="button"
+                    class="min-h-10 rounded-md px-2 text-sm font-semibold text-navy transition-colors hover:bg-navy-soft"
+                    @click="handleDischarge(record)"
+                  >
+                    Mark departed
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="mt-4 rounded-md border border-line bg-sunken px-6 py-8 text-center text-sm text-ink-muted">
+          No evacuation records for this center yet.
+        </p>
       </div>
-    </main>
+    </div>
 
-    <main v-else-if="isLoading" class="p-6 text-slate-500">Loading evacuation center...</main>
-    <main v-else-if="loadError" class="p-6 max-w-3xl mx-auto text-sm text-red-700" role="alert">{{ loadError }}</main>
+    <div v-else-if="isLoading" class="space-y-4" role="status">
+      <span class="sr-only">Loading evacuation center…</span>
+      <AppSkeleton height="1.75rem" width="14rem" />
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AppSkeleton v-for="index in 4" :key="index" height="6rem" />
+      </div>
+    </div>
+    <AppAlert v-else-if="loadError" tone="danger">{{ loadError }}</AppAlert>
   </div>
 </template>
 
@@ -200,11 +281,20 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import AppNavBar from '@/components/AppNavBar.vue'
 import * as evacuationCentersApi from '@/services/evacuationCentersApi'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import MapLocationPicker from '@/components/MapLocationPicker.vue'
 import * as householdsApi from '@/services/householdsApi'
+import { listResults } from '@/services/api'
+import { confirmAction } from '@/services/confirm'
+import HouseholdPicker from '@/components/households/HouseholdPicker.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppBadge from '@/components/ui/AppBadge.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppProgress from '@/components/ui/AppProgress.vue'
+import AppSkeleton from '@/components/ui/AppSkeleton.vue'
+import { controlBase, labelBase } from '@/components/ui/fieldStyles'
 
 const route = useRoute()
 const router = useRouter()
@@ -239,6 +329,12 @@ const recordForm = reactive({
   has_medical: false,
   has_food: false,
 })
+const selectedHousehold = ref(null)
+const showNewDisaster = ref(false)
+const newDisaster = reactive({ name: '', type: 'Flood' })
+const newDisasterError = ref('')
+const isCreatingDisaster = ref(false)
+const DISASTER_TYPES = ['Flood', 'Storm Surge', 'Landslide', 'Earthquake', 'Fire', 'Other']
 
 const centerRecords = computed(() => allRecords.value.filter((r) => r.center === route.params.id))
 
@@ -249,6 +345,12 @@ const isMeasuringDistance = ref(false)
 const distanceMessage = ref('')
 const distanceError = ref('')
 const hasCoordinates = computed(() => Boolean(center.value?.latitude && center.value?.longitude))
+const occupancyPercent = computed(() => {
+  const capacity = Number(center.value?.capacity) || 0
+  return capacity
+    ? Math.min(100, Math.round((Number(center.value?.current_occupancy || 0) / capacity) * 100))
+    : 0
+})
 
 function directionsUrl(travelmode) {
   if (hasCoordinates.value) {
@@ -302,10 +404,10 @@ function measureDistance() {
   )
 }
 
-function statusBadgeClass(status) {
-  if (status === 'Active') return 'bg-green-100 text-green-700'
-  if (status === 'Under Maintenance') return 'bg-yellow-100 text-yellow-700'
-  return 'bg-slate-100 text-slate-600'
+function statusTone(status) {
+  if (status === 'Active') return 'ok'
+  if (status === 'Under Maintenance') return 'ochre'
+  return 'neutral'
 }
 
 function formatDate(dateStr) {
@@ -332,13 +434,13 @@ async function loadCenter() {
 
     if (!isResident.value) {
       const [recordsRes, disastersRes, householdsRes] = await Promise.all([
-        evacuationCentersApi.listEvacuationRecords(),
-        evacuationCentersApi.listDisasters(),
-        householdsApi.listHouseholds(),
+        evacuationCentersApi.listEvacuationRecords({ center: route.params.id, page_size: 200 }),
+        evacuationCentersApi.listDisasters({ page_size: 200 }),
+        householdsApi.listHouseholds({ page_size: 200 }),
       ])
-      allRecords.value = recordsRes.data
-      disasters.value = disastersRes.data
-      households.value = householdsRes.data
+      allRecords.value = listResults(recordsRes)
+      disasters.value = listResults(disastersRes)
+      households.value = listResults(householdsRes)
     }
 
     Object.assign(quickForm, {
@@ -357,12 +459,25 @@ async function loadCenter() {
 onMounted(loadCenter)
 
 async function handleArchive() {
-  if (!confirm('Archive this evacuation center?')) return
+  const confirmed = await confirmAction({
+    title: 'Archive evacuation center?',
+    message: `${center.value?.name || 'This center'} will move to Archives and can be restored later.`,
+    confirmLabel: 'Archive',
+  })
+  if (!confirmed) return
   await evacuationCentersApi.archiveCenter(route.params.id)
   router.push({ name: 'evacuation-centers' })
 }
 
 async function handleKagawadUpdate() {
+  const confirmed = await confirmAction({
+    title: 'Save center updates?',
+    message: 'The evacuation center details will be updated with these changes.',
+    confirmLabel: 'Save updates',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isSavingQuick.value = true
   quickUpdateMessage.value = ''
   try {
@@ -380,7 +495,73 @@ async function handleKagawadUpdate() {
   }
 }
 
+function onHouseholdSelected(household) {
+  selectedHousehold.value = household
+  if (!households.value.some((item) => item.household_id === household.household_id)) {
+    households.value = [household, ...households.value]
+  }
+}
+
+function handleDisasterChange() {
+  if (recordForm.disaster === '__add__') {
+    recordForm.disaster = ''
+    showNewDisaster.value = true
+    newDisasterError.value = ''
+  } else {
+    showNewDisaster.value = false
+  }
+}
+
+function cancelNewDisaster() {
+  showNewDisaster.value = false
+  newDisasterError.value = ''
+  Object.assign(newDisaster, { name: '', type: 'Flood' })
+}
+
+async function saveNewDisaster() {
+  if (!newDisaster.name.trim()) {
+    newDisasterError.value = 'Enter a name for the disaster.'
+    return
+  }
+  const confirmed = await confirmAction({
+    title: 'Create this disaster?',
+    message: `${newDisaster.name.trim()} will be added as an ongoing disaster and available for check-ins.`,
+    confirmLabel: 'Create disaster',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
+  isCreatingDisaster.value = true
+  newDisasterError.value = ''
+  try {
+    const response = await evacuationCentersApi.createDisaster({
+      name: newDisaster.name.trim(),
+      type: newDisaster.type,
+      status: 'Ongoing',
+    })
+    const created = response.data
+    disasters.value = [created, ...disasters.value]
+    recordForm.disaster = created.disaster_id
+    cancelNewDisaster()
+  } catch (error) {
+    const data = error.response?.data
+    newDisasterError.value = data
+      ? Object.values(data).flat().join(' ')
+      : 'The disaster could not be created. Try again.'
+  } finally {
+    isCreatingDisaster.value = false
+  }
+}
+
 async function handleAddRecord() {
+  const confirmed = await confirmAction({
+    title: 'Log this check-in?',
+    message: 'This household will be recorded as checked in at the evacuation center.',
+    confirmLabel: 'Log check-in',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   recordFormError.value = ''
   try {
     await evacuationCentersApi.createEvacuationRecord({
@@ -397,6 +578,8 @@ async function handleAddRecord() {
       has_medical: false,
       has_food: false,
     })
+    selectedHousehold.value = null
+    showNewDisaster.value = false
     await loadCenter()
   } catch (error) {
     recordFormError.value = error.response?.data
@@ -406,6 +589,14 @@ async function handleAddRecord() {
 }
 
 async function handleDischarge(record) {
+  const confirmed = await confirmAction({
+    title: 'Mark this household as departed?',
+    message: 'The check-in record will be closed and the household marked as departed.',
+    confirmLabel: 'Mark departed',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   await evacuationCentersApi.updateEvacuationRecord(record.record_id, {
     entry_status: 'Departed',
     discharged_at: new Date().toISOString(),

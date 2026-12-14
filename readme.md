@@ -42,6 +42,7 @@ Access is role-based for Barangay Secretaries, Barangay Kagawad/Tanod, Barangay 
 - [macOS/Linux setup](#macoslinux-equivalents)
 - [Later runs](#later-runs)
 - [Notes](#notes)
+- [Deployment guide](DEPLOYMENT.md)
 
 ## Run SAFE-ALERT on another PC
 

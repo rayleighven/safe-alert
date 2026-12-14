@@ -8,12 +8,12 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from core.choices import UserRole, UserStatus
 from core.models import Barangay
 
-from .models import PasswordResetCode, User
+from .models import AuditLog, PasswordResetCode, User
 from .serializers import UserAdminSerializer
 
 
@@ -129,7 +129,7 @@ class BarangayAccountScopeTests(TestCase):
     def test_secretary_only_receives_accounts_from_own_barangay(self):
         response = self.client.get(reverse('user-admin-list'))
         self.assertEqual(response.status_code, 200)
-        usernames = {account['username'] for account in response.json()}
+        usernames = {account['username'] for account in response.json()['results']}
         self.assertEqual(usernames, {'cambanac_secretary', 'cambanac_bhw'})
 
     def test_secretary_cannot_retrieve_another_barangays_account(self):
@@ -725,6 +725,33 @@ class ProfileNameValidationTests(TestCase):
         self.assertEqual(user.first_name, 'Ma. Corazón')
         self.assertEqual(user.last_name, "O'Brien-Peña")
 
+    def test_troll_names_made_of_punctuation_or_repeated_marks_are_rejected(self):
+        user = self._user(UserRole.BARANGAY_SECRETARY, 0)
+        values = (
+            '...', '---', "'''", '.. ..', '.John', 'John-', "John'",
+            'John....Paul', 'John--Paul', "O''Brien", 'John  Paul', 'A...B',
+            'A.A.A.',
+        )
+        for value in values:
+            with self.subTest(value=value):
+                response = self._patch(user, {'first_name': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('first_name', response.json())
+
+    def test_compound_names_with_single_separators_are_still_accepted(self):
+        user = self._user(UserRole.RESIDENT, 0)
+
+        response = self._patch(
+            user,
+            {
+                'first_name': 'Ma. Teresa',
+                'last_name': "O'Brien-Peña",
+                'contact_number': '09171234567',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+
     def test_account_creation_rejects_numbers_in_names(self):
         secretary = self._user(UserRole.BARANGAY_SECRETARY, 0)
         self.client.force_authenticate(secretary)
@@ -1047,3 +1074,535 @@ class UsernameChangeTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('username', response.json())
 
+
+class ResidentAccountNameTests(TestCase):
+    """A Resident account always belongs to the household's head of family."""
+
+    def setUp(self):
+        from households.models import Household, HouseholdMember
+
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='resident_name_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.household = Household.objects.create(
+            barangay=self.barangay, household_number='HH-POB-00901',
+            head_of_family='Maria Santos', contact_number='09170000001',
+            address='Purok 1', purok='Purok 1', total_members=2,
+            encoded_by=self.secretary,
+        )
+        HouseholdMember.objects.create(
+            household=self.household, full_name='Maria Santos', relationship='Head of Family',
+            birth_date=date(1980, 1, 1), age=46, sex='Female',
+            email='maria.santos@example.com', contact_number='09170000001',
+        )
+        HouseholdMember.objects.create(
+            household=self.household, full_name='Ana Santos', relationship='Daughter',
+            birth_date=date(2010, 1, 1), age=16, sex='Female',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _create(self, **overrides):
+        payload = {
+            'household_id': str(self.household.household_id),
+            'credential_delivery': 'screen',
+        }
+        payload.update(overrides)
+        return self.client.post(reverse('user-admin-create-resident'), payload, format='json')
+
+    def test_the_account_name_comes_from_the_head_of_family(self):
+        response = self._create()
+
+        self.assertEqual(response.status_code, 201, response.json())
+        resident = User.objects.get(user_id=response.json()['user_id'])
+        self.assertEqual(resident.first_name, 'Maria')
+        self.assertEqual(resident.last_name, 'Santos')
+        self.assertEqual(resident.email, 'maria.santos@example.com')
+
+    def test_client_supplied_names_are_ignored(self):
+        response = self._create(first_name='Typed', last_name='Name')
+
+        self.assertEqual(response.status_code, 201, response.json())
+        resident = User.objects.get(user_id=response.json()['user_id'])
+        self.assertEqual(resident.first_name, 'Maria')
+        self.assertEqual(resident.last_name, 'Santos')
+
+
+class AuditLogAccessTests(TestCase):
+    """The audit trail is a Barangay Secretary view, scoped to their barangay."""
+
+    def setUp(self):
+        from uuid import uuid4
+
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.other_barangay = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol',
+            contact_number='09171234568',
+        )
+        self.secretary = User.objects.create_user(
+            username='audit_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.kagawad = User.objects.create_user(
+            username='audit_kagawad', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_KAGAWAD_TANOD, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.other_secretary = User.objects.create_user(
+            username='audit_other_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.other_barangay, status=UserStatus.ACTIVE,
+        )
+        AuditLog.objects.create(
+            user=self.secretary, action='Create', table_affected='households',
+            record_id=uuid4(), ip_address='127.0.0.1',
+        )
+        AuditLog.objects.create(
+            user=self.other_secretary, action='Create', table_affected='households',
+            record_id=uuid4(), ip_address='127.0.0.1',
+        )
+        self.client = APIClient()
+
+    def test_secretary_sees_only_their_barangays_entries(self):
+        self.client.force_authenticate(self.secretary)
+
+        response = self.client.get(reverse('audit-log-list'))
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['count'], 1)
+        self.assertEqual(body['results'][0]['user_username'], 'audit_secretary')
+
+    def test_a_non_secretary_is_refused(self):
+        self.client.force_authenticate(self.kagawad)
+
+        response = self.client.get(reverse('audit-log-list'))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_another_barangays_secretary_sees_only_their_own_entry(self):
+        self.client.force_authenticate(self.other_secretary)
+
+        body = self.client.get(reverse('audit-log-list')).json()
+
+        self.assertEqual(body['count'], 1)
+        self.assertEqual(body['results'][0]['user_username'], 'audit_other_secretary')
+
+    def test_the_log_is_paginated_fifty_at_a_time(self):
+        from uuid import uuid4
+
+        AuditLog.objects.bulk_create([
+            AuditLog(user=self.secretary, action='Update', table_affected='households', record_id=uuid4())
+            for _ in range(55)
+        ])
+        self.client.force_authenticate(self.secretary)
+
+        first = self.client.get(reverse('audit-log-list')).json()
+        second = self.client.get(reverse('audit-log-list'), {'page': 2}).json()
+
+        self.assertEqual(first['count'], 56)
+        self.assertEqual(len(first['results']), 50)
+        self.assertEqual(len(second['results']), 6)
+
+
+class AccountListPaginationTests(TestCase):
+    """The Accounts page lists one page at a time, filtered in the database.
+
+    Most of a barangay's accounts are Residents, so the role tabs (staff /
+    residents / all) have to be counted and filtered server-side too.
+    """
+
+    RESIDENT_COUNT = 55
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.other_barangay = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol',
+            contact_number='09171234568',
+        )
+        self.secretary = User.objects.create_user(
+            username='list_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        User.objects.create_user(
+            username='list_other_barangay', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_KAGAWAD_TANOD, barangay=self.other_barangay, status=UserStatus.ACTIVE,
+        )
+        members = [
+            User(
+                username=f'acct_res_{index:03d}', password='!', role=UserRole.RESIDENT,
+                barangay=self.barangay, status=UserStatus.ACTIVE, assigned_purok='Purok 2',
+            )
+            for index in range(1, self.RESIDENT_COUNT + 1)
+        ]
+        members += [
+            User(
+                username=f'acct_staff_{index}', password='!', role=role,
+                barangay=self.barangay, status=UserStatus.ACTIVE, assigned_purok='Purok 3',
+            )
+            for index, role in enumerate([
+                UserRole.BDRRMC_CHAIRPERSON,
+                UserRole.BARANGAY_KAGAWAD_TANOD,
+                UserRole.BARANGAY_HEALTHWORKER,
+            ], start=1)
+        ]
+        User.objects.bulk_create(members)
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _list(self, **params):
+        return self.client.get(reverse('user-admin-list'), params)
+
+    def test_the_list_is_paginated_when_a_page_is_requested(self):
+        first = self._list(page=1, page_size=50).json()
+        second = self._list(page=2, page_size=50).json()
+
+        # 55 residents + 3 staff created here + the acting secretary.
+        self.assertEqual(first['count'], 59)
+        self.assertEqual(len(first['results']), 50)
+        self.assertEqual(len(second['results']), 9)
+
+    def test_without_a_page_parameter_still_paginates(self):
+        body = self._list().json()
+
+        self.assertEqual(body['count'], 59)
+        self.assertEqual(len(body['results']), 50)
+
+    def test_the_staff_tab_excludes_residents(self):
+        body = self._list(page=1, role_group='staff').json()
+
+        self.assertEqual(body['count'], 4)
+        self.assertEqual({row['role'] for row in body['results']}, {
+            UserRole.BARANGAY_SECRETARY,
+            UserRole.BDRRMC_CHAIRPERSON,
+            UserRole.BARANGAY_KAGAWAD_TANOD,
+            UserRole.BARANGAY_HEALTHWORKER,
+        })
+
+    def test_search_and_purok_filters_run_before_pagination(self):
+        searched = self._list(page=1, search='acct_res_001').json()
+        by_purok = self._list(page=1, purok='Purok 2').json()
+
+        self.assertEqual(searched['count'], 1)
+        self.assertEqual(searched['results'][0]['username'], 'acct_res_001')
+        self.assertEqual(by_purok['count'], self.RESIDENT_COUNT)
+
+    def test_role_counts_match_the_tabs(self):
+        counts = self.client.get(reverse('user-admin-role-counts')).json()
+
+        self.assertEqual(counts['total'], 59)
+        self.assertEqual(counts['staff'], 4)
+        self.assertEqual(counts['residents'], self.RESIDENT_COUNT)
+
+    def test_role_counts_follow_the_current_search(self):
+        counts = self.client.get(reverse('user-admin-role-counts'), {'search': 'acct_staff'}).json()
+
+        self.assertEqual(counts['total'], 3)
+        self.assertEqual(counts['staff'], 3)
+        self.assertEqual(counts['residents'], 0)
+
+
+class SessionLifecycleTests(TestCase):
+    """Rotation persistence, absolute session lifetime and forced logout."""
+
+    PASSWORD = 'Correct-Horse-Battery-Staple-789!'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.barangay = Barangay.objects.create(
+            name='Poblacion',
+            municipality='Baclayon',
+            province='Bohol',
+            contact_number='09171234567',
+        )
+        cls.secretary = User.objects.create_user(
+            username='session_secretary',
+            email='session-secretary@example.com',
+            password=cls.PASSWORD,
+            role=UserRole.BARANGAY_SECRETARY,
+            status=UserStatus.ACTIVE,
+            barangay=cls.barangay,
+            assigned_purok='Purok 1',
+        )
+        cls.target = User.objects.create_user(
+            username='session_target',
+            email='session-target@example.com',
+            password=cls.PASSWORD,
+            role=UserRole.BARANGAY_KAGAWAD_TANOD,
+            status=UserStatus.ACTIVE,
+            barangay=cls.barangay,
+            assigned_purok='Purok 1',
+        )
+
+    def setUp(self):
+        self.api = APIClient()
+
+    def _login(self, user):
+        response = self.client.post(
+            reverse('login'),
+            {'username': user.username, 'password': self.PASSWORD},
+            REMOTE_ADDR='203.0.113.20',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def _refresh(self, refresh_token):
+        return self.client.post(reverse('login-refresh'), {'refresh': refresh_token})
+
+    def _auth_client(self, access_token):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+        return client
+
+    def test_refresh_rotation_returns_a_working_new_token_and_blacklists_the_old_one(self):
+        session = self._login(self.target)
+        old_access = session['access']
+        old_refresh = session['refresh']
+        old_expiry = RefreshToken(old_refresh)['exp']
+
+        rotated = self._refresh(old_refresh)
+        self.assertEqual(rotated.status_code, 200, rotated.content)
+        new_access = rotated.json()['access']
+        new_refresh = rotated.json()['refresh']
+
+        self.assertNotEqual(new_refresh, old_refresh)
+        self.assertNotEqual(new_access, old_access)
+
+        # The old token was rotated out and must not be usable again.
+        self.assertEqual(self._refresh(old_refresh).status_code, 401)
+
+        # Absolute session lifetime is preserved: rotation must not silently
+        # extend the 7-day refresh window into a sliding one.
+        new_expiry = RefreshToken(new_refresh)['exp']
+        self.assertLessEqual(new_expiry, old_expiry)
+        self.assertGreaterEqual(new_expiry, old_expiry - 2)
+
+        # The rotated token the frontend persists must be usable once.
+        second_rotation = self._refresh(new_refresh)
+        self.assertEqual(second_rotation.status_code, 200, second_rotation.content)
+
+    def test_expired_refresh_token_is_rejected(self):
+        expired = RefreshToken.for_user(self.target)
+        expired.set_exp(lifetime=timedelta(seconds=-1))
+
+        response = self._refresh(str(expired))
+        self.assertEqual(response.status_code, 401)
+
+    def test_expired_access_token_is_rejected(self):
+        expired = AccessToken.for_user(self.target)
+        expired.set_exp(lifetime=timedelta(seconds=-1))
+
+        response = self._auth_client(str(expired)).get(reverse('profile'))
+        self.assertEqual(response.status_code, 401)
+
+    def test_deactivation_via_account_api_revokes_access_and_refresh_tokens(self):
+        session = self._login(self.target)
+        target_access = session['access']
+        target_refresh = session['refresh']
+
+        secretary_session = self._login(self.secretary)
+        admin_client = self._auth_client(secretary_session['access'])
+
+        # The account is still usable before deactivation.
+        self.assertEqual(
+            self._auth_client(target_access).get(reverse('profile')).status_code,
+            200,
+        )
+
+        response = admin_client.patch(
+            reverse('user-admin-detail', args=[self.target.user_id]),
+            {'status': UserStatus.INACTIVE},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+
+        self.target.refresh_from_db()
+        self.assertEqual(self.target.status, UserStatus.INACTIVE)
+        self.assertFalse(self.target.is_active)
+
+        # Existing access token is refused immediately, not after 15 minutes.
+        self.assertEqual(
+            self._auth_client(target_access).get(reverse('profile')).status_code,
+            401,
+        )
+        # The still-unexpired refresh token cannot mint a new session either.
+        self.assertEqual(self._refresh(target_refresh).status_code, 401)
+
+        self.assertTrue(
+            BlacklistedToken.objects.filter(token__user=self.target).exists()
+        )
+
+    def test_refresh_is_rejected_for_a_deactivated_account_even_without_api_patch(self):
+        session = self._login(self.target)
+
+        # Bypass save() so is_active stays True: the status check alone must
+        # refuse the refresh, even with a stale Django flag.
+        User.objects.filter(pk=self.target.pk).update(status=UserStatus.INACTIVE)
+        self.target.refresh_from_db()
+        self.assertTrue(self.target.is_active)
+
+        self.assertEqual(self._refresh(session['refresh']).status_code, 401)
+
+    def test_access_token_is_rejected_when_only_the_status_is_inactive(self):
+        session = self._login(self.target)
+
+        # Same stale-flag simulation for an already-issued access token.
+        User.objects.filter(pk=self.target.pk).update(status=UserStatus.INACTIVE)
+        self.target.refresh_from_db()
+        self.assertTrue(self.target.is_active)
+
+        response = self._auth_client(session['access']).get(reverse('profile'))
+        self.assertEqual(response.status_code, 401)
+
+    def test_logout_revokes_a_refresh_token_without_an_access_token(self):
+        session = self._login(self.target)
+
+        # The access token may already be expired when a user signs out or an
+        # idle timer fires; the refresh token is the credential being revoked.
+        response = self.client.post(reverse('logout'), {'refresh': session['refresh']})
+        self.assertEqual(response.status_code, 200, response.content)
+
+        self.assertEqual(self._refresh(session['refresh']).status_code, 401)
+
+    def test_model_save_keeps_status_and_is_active_in_sync(self):
+        self.target.status = UserStatus.INACTIVE
+        self.target.save(update_fields=['status'])
+        self.target.refresh_from_db()
+        self.assertFalse(self.target.is_active)
+
+        self.target.status = UserStatus.ACTIVE
+        self.target.save(update_fields=['status'])
+        self.target.refresh_from_db()
+        self.assertTrue(self.target.is_active)
+
+    def test_directly_clearing_is_active_does_not_bypass_the_status_check(self):
+        # `status` remains the source of truth: clearing the Django flag on an
+        # otherwise-Active account must not be a supported deactivation path,
+        # and the account must still be refused by the status check.
+        self.target.is_active = False
+        self.target.save(update_fields=['is_active'])
+        self.target.refresh_from_db()
+
+        self.assertEqual(self.target.status, UserStatus.ACTIVE)
+        self.assertTrue(self.target.is_active)
+
+    def test_direct_deactivation_revokes_tokens_through_the_signal(self):
+        session = self._login(self.target)
+
+        # A save outside the account API (admin/shell) must also end sessions.
+        self.target.status = UserStatus.INACTIVE
+        self.target.save()
+
+        self.assertFalse(self.target.is_active)
+        self.assertTrue(
+            BlacklistedToken.objects.filter(token__user=self.target).exists()
+        )
+        self.assertEqual(self._refresh(session['refresh']).status_code, 401)
+
+    def test_inactive_and_archived_accounts_cannot_log_in(self):
+        # Stale is_active=True must still be refused by the status check.
+        User.objects.filter(pk=self.target.pk).update(status=UserStatus.INACTIVE)
+        inactive = self.client.post(
+            reverse('login'),
+            {'username': self.target.username, 'password': self.PASSWORD},
+            REMOTE_ADDR='203.0.113.21',
+        )
+        self.assertEqual(inactive.status_code, 401)
+        self.assertNotIn('access', inactive.json())
+
+        User.objects.filter(pk=self.target.pk).update(
+            status=UserStatus.ARCHIVED,
+            is_active=False,
+        )
+        archived = self.client.post(
+            reverse('login'),
+            {'username': self.target.username, 'password': self.PASSWORD},
+            REMOTE_ADDR='203.0.113.22',
+        )
+        self.assertEqual(archived.status_code, 401)
+
+    def test_last_active_secretary_cannot_demote_themselves(self):
+        session = self._login(self.secretary)
+        admin = self._auth_client(session['access'])
+
+        response = admin.patch(
+            reverse('user-admin-detail', args=[self.secretary.user_id]),
+            {'role': UserRole.BARANGAY_KAGAWAD_TANOD},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn('role', response.json())
+        self.secretary.refresh_from_db()
+        self.assertEqual(self.secretary.role, UserRole.BARANGAY_SECRETARY)
+
+    def test_secretary_can_be_demoted_when_another_active_secretary_exists(self):
+        User.objects.create_user(
+            username='second_session_secretary',
+            email='second-secretary@example.com',
+            password=self.PASSWORD,
+            role=UserRole.BARANGAY_SECRETARY,
+            status=UserStatus.ACTIVE,
+            barangay=self.barangay,
+            assigned_purok='Purok 1',
+        )
+        session = self._login(self.secretary)
+        admin = self._auth_client(session['access'])
+
+        response = admin.patch(
+            reverse('user-admin-detail', args=[self.secretary.user_id]),
+            {'role': UserRole.BARANGAY_KAGAWAD_TANOD},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.secretary.refresh_from_db()
+        self.assertEqual(self.secretary.role, UserRole.BARANGAY_KAGAWAD_TANOD)
+
+class HealthworkerPurokAssignmentTests(TestCase):
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='purok_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay,
+            status=UserStatus.ACTIVE, assigned_purok='Purok 1',
+        )
+        self.healthworker = User.objects.create_user(
+            username='purok_bhw', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_HEALTHWORKER, barangay=self.barangay,
+            status=UserStatus.ACTIVE, assigned_purok='Purok 1',
+        )
+        self.client = APIClient()
+
+    def test_secretary_can_reassign_a_healthworker_purok(self):
+        self.client.force_authenticate(self.secretary)
+
+        response = self.client.patch(
+            reverse('user-admin-detail', args=[self.healthworker.user_id]),
+            {'assigned_purok': 'Purok 4'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.healthworker.refresh_from_db()
+        self.assertEqual(self.healthworker.assigned_purok, 'Purok 4')
+
+    def test_profile_exposes_the_healthworker_assigned_purok(self):
+        self.client.force_authenticate(self.healthworker)
+
+        response = self.client.get(reverse('profile'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['assigned_purok'], 'Purok 1')

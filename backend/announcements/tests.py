@@ -1,7 +1,8 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.core.management import call_command
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -11,8 +12,8 @@ from core.choices import DeliveryStatus, RecipientType, SMSStatus, UserRole, Use
 from core.models import Barangay
 from households.models import Household
 
+from .dispatch import broadcast_status
 from .models import Announcement, SMSLog, SMSNotification
-from .views import _broadcast_status
 
 
 class ResidentAnnouncementWindowTests(TestCase):
@@ -56,7 +57,7 @@ class ResidentAnnouncementWindowTests(TestCase):
         response = self.client.get(reverse('announcement-list'))
 
         self.assertEqual(response.status_code, 200)
-        titles = {item['title'] for item in response.json()}
+        titles = {item['title'] for item in response.json()['results']}
         self.assertEqual(titles, {current.title, immediate.title})
         self.assertNotIn(future.title, titles)
         self.assertNotIn(expired.title, titles)
@@ -71,13 +72,13 @@ class ResidentAnnouncementWindowTests(TestCase):
         response = self.client.get(reverse('announcement-list'))
 
         self.assertEqual(response.status_code, 200)
-        titles = {item['title'] for item in response.json()}
+        titles = {item['title'] for item in response.json()['results']}
         self.assertIn(future.title, titles)
         self.assertIn(expired.title, titles)
 
 
 class BroadcastStatusTests(TestCase):
-    def test_broadcast_status_reflects_pending_failed_and_sent_recipients(self):
+    def testbroadcast_status_reflects_pending_failed_and_sent_recipients(self):
         cases = [
             (3, 0, 0, SMSStatus.PENDING),
             (3, 3, 0, SMSStatus.SENT),
@@ -88,7 +89,7 @@ class BroadcastStatusTests(TestCase):
         ]
         for total, sent, failed, expected in cases:
             with self.subTest(total=total, sent=sent, failed=failed):
-                self.assertEqual(_broadcast_status(total, sent, failed), expected)
+                self.assertEqual(broadcast_status(total, sent, failed), expected)
 
 
 class SMSSendingTests(TestCase):
@@ -226,6 +227,30 @@ class SMSSendingTests(TestCase):
         self.assertEqual(body['failed_count'], 1)
         self.assertEqual(SMSLog.objects.get(sms_id=body['sms_id']).delivery_status, DeliveryStatus.FAILED)
 
+    @override_settings(SMS_ASYNC=True)
+    def test_async_mode_queues_and_the_worker_delivers(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            response = self._send(self.secretary)
+
+        self.assertEqual(response.status_code, 202, response.json())
+        body = response.json()
+        self.assertEqual(body['status'], SMSStatus.PENDING)
+        self.assertEqual(body['sent_count'], 0)
+        queued = SMSLog.objects.get(sms_id=body['sms_id'])
+        self.assertEqual(queued.delivery_status, DeliveryStatus.PENDING)
+        send_sms.assert_not_called()
+
+        with patch('announcements.dispatch.send_sms') as worker_send:
+            worker_send.return_value = {'status': 'Sent', 'gateway_response': 'Accepted'}
+            call_command('dispatch_sms_queue')
+
+        queued.refresh_from_db()
+        self.assertEqual(queued.delivery_status, DeliveryStatus.DELIVERED)
+        broadcast = SMSNotification.objects.get(sms_id=body['sms_id'])
+        self.assertEqual(broadcast.status, SMSStatus.SENT)
+        self.assertEqual(broadcast.sent_count, 1)
+        worker_send.assert_called_once_with('09170000000', 'Evacuate to the nearest center now.')
+
     def test_custom_selection_is_limited_to_the_officials_barangay(self):
         response = self._send(
             self.secretary,
@@ -276,7 +301,7 @@ class SMSSendingTests(TestCase):
         response = self.client.get(reverse('sms-notification-list'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), [])
+        self.assertEqual(response.json()['results'], [])
 
     def test_the_authorize_endpoint_no_longer_exists(self):
         broadcast = SMSNotification.objects.create(
@@ -364,3 +389,110 @@ class BDRRMCAnnouncementPublishingTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
 
+
+class AllBarangaysAnnouncementTests(TestCase):
+    def setUp(self):
+        self.poblacion = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.cambanac = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol',
+            contact_number='09171234568',
+        )
+        self.mdrrmo = User.objects.create_user(
+            username='announce_mdrrmo', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.MDRRMO_OFFICER, status=UserStatus.ACTIVE,
+        )
+        self.pob_secretary = User.objects.create_user(
+            username='announce_pob_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.poblacion,
+            status=UserStatus.ACTIVE,
+        )
+        self.pob_resident = User.objects.create_user(
+            username='announce_pob_resident', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.RESIDENT, barangay=self.poblacion,
+            status=UserStatus.ACTIVE,
+        )
+        self.cam_resident = User.objects.create_user(
+            username='announce_cam_resident', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.RESIDENT, barangay=self.cambanac,
+            status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+
+    def test_mdrrmo_can_publish_an_announcement_for_all_barangays(self):
+        self.client.force_authenticate(self.mdrrmo)
+
+        response = self.client.post(
+            reverse('announcement-list'),
+            {'title': 'Municipal advisory', 'body': 'For everyone', 'is_public': True, 'barangay': None},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertIsNone(response.json()['barangay'])
+        self.assertIsNone(Announcement.objects.get(pk=response.json()['announcement_id']).barangay)
+
+    def test_all_barangays_announcement_is_visible_to_every_barangay(self):
+        global_announcement = Announcement.objects.create(
+            barangay=None, title='Municipal advisory', body='For everyone',
+            posted_by=self.mdrrmo,
+        )
+
+        self.client.force_authenticate(self.pob_resident)
+        pob_titles = {item['title'] for item in self.client.get(reverse('announcement-list')).json()['results']}
+        self.client.force_authenticate(self.cam_resident)
+        cam_titles = {item['title'] for item in self.client.get(reverse('announcement-list')).json()['results']}
+        self.client.force_authenticate(self.pob_secretary)
+        staff_titles = {item['title'] for item in self.client.get(reverse('announcement-list')).json()['results']}
+
+        for titles in (pob_titles, cam_titles, staff_titles):
+            self.assertIn(global_announcement.title, titles)
+
+    def test_barangay_staff_cannot_edit_or_archive_a_municipal_announcement(self):
+        global_announcement = Announcement.objects.create(
+            barangay=None, title='Municipal advisory', body='For everyone',
+            posted_by=self.mdrrmo,
+        )
+        self.client.force_authenticate(self.pob_secretary)
+        url = reverse('announcement-detail', args=[global_announcement.announcement_id])
+
+        self.assertEqual(self.client.patch(url, {'title': 'Changed'}, format='json').status_code, 403)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        global_announcement.refresh_from_db()
+        self.assertEqual(global_announcement.title, 'Municipal advisory')
+        self.assertFalse(global_announcement.is_archived)
+
+    def test_mdrrmo_can_still_target_one_barangay(self):
+        self.client.force_authenticate(self.mdrrmo)
+
+        response = self.client.post(
+            reverse('announcement-list'),
+            {
+                'title': 'Poblacion advisory',
+                'body': 'For Poblacion only',
+                'barangay': str(self.poblacion.barangay_id),
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertEqual(response.json()['barangay'], str(self.poblacion.barangay_id))
+
+    def test_mdrrmo_partial_edit_keeps_the_existing_barangay(self):
+        announcement = Announcement.objects.create(
+            barangay=self.poblacion, title='Poblacion advisory',
+            body='For Poblacion only', posted_by=self.mdrrmo,
+        )
+        self.client.force_authenticate(self.mdrrmo)
+
+        response = self.client.patch(
+            reverse('announcement-detail', args=[announcement.announcement_id]),
+            {'title': 'Updated Poblacion advisory'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        announcement.refresh_from_db()
+        self.assertEqual(announcement.barangay_id, self.poblacion.barangay_id)

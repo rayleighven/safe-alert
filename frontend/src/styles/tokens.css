@@ -1,0 +1,109 @@
+/*
+ * SAFE-ALERT design tokens — "Civic Signal"
+ * ---------------------------------------------------------------------------
+ * Direction: institutional, editorial, high-contrast. Paper + ink + municipal
+ * navy, with a single ochre accent reserved for advisories.
+ *
+ * Accessibility rules in force (Field Ops):
+ *   - Body copy is 16px minimum; nothing below 12px.
+ *   - Interactive targets are at least 48px tall (--sa-tap).
+ *   - Foreground/background pairs meet WCAG AA (4.5:1 for text, 3:1 for UI).
+ *
+ * These variables are the single source of truth. Tailwind maps them in
+ * tailwind.config.js as paper / surface / sunken / ink / line / navy /
+ * ochre / ok / warn / danger / info. Components must not hardcode hex values.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* --- Surfaces ---------------------------------------------------------- */
+  --sa-paper: #f4f2ed; /* application canvas */
+  --sa-canvas-resident: #f6f3ec; /* resident portal canvas — warmer, calmer */
+  --sa-surface: #ffffff; /* cards, panels, sheets */
+  --sa-sunken: #faf9f6; /* inset areas, table headers, wells */
+
+  /* --- Ink --------------------------------------------------------------- */
+  --sa-ink: #101a24; /* primary text, 17.2:1 on white */
+  --sa-ink-secondary: #3c4a57; /* 8.9:1 */
+  --sa-ink-muted: #4e5a66; /* 6.4:1 on paper */
+  --sa-ink-faint: #5f6a75; /* 4.9:1 on paper — metadata only, never body */
+  --sa-ink-inverse: #f2f5f7;
+  --sa-ink-inverse-muted: #b6c6d2;
+  --sa-ink-inverse-faint: #8fa6b6;
+
+  /* --- Hairlines --------------------------------------------------------- */
+  --sa-line: #e4e0d8; /* warm, paper-tinted */
+  --sa-line-strong: #cfc9be;
+  --sa-line-inverse: rgba(255, 255, 255, 0.12);
+
+  /* --- Municipal navy (brand) -------------------------------------------- */
+  --sa-navy: #123b5a;
+  --sa-navy-strong: #0b2740;
+  --sa-navy-soft: #e7eef4;
+  --sa-navy-line: #c9d8e4;
+  --sa-chrome: #0e2e47; /* sidebar / drawer background */
+
+  /* --- Ochre (advisories, the single accent) ----------------------------- */
+  --sa-ochre: #a34a06;
+  --sa-ochre-strong: #8a3d05;
+  --sa-ochre-soft: #f6ead9;
+  --sa-ochre-line: #e8c9a0;
+
+  /* --- Status ------------------------------------------------------------- */
+  --sa-ok: #12704f;
+  --sa-ok-soft: #e3f0ea;
+  --sa-ok-line: #b9d8ca;
+
+  --sa-danger: #a61e23;
+  --sa-danger-soft: #f7e3e3;
+  --sa-danger-line: #e6b9b9;
+
+  --sa-info: #1f5e8c;
+  --sa-info-soft: #e6eef5;
+  --sa-info-line: #c3d7e6;
+
+  /* --- Focus ------------------------------------------------------------- */
+  --sa-focus: #1d6fd0;
+
+  /* --- Radius ------------------------------------------------------------ */
+  --sa-radius-xs: 4px;
+  --sa-radius-sm: 6px;
+  --sa-radius-md: 8px;
+  --sa-radius-lg: 12px;
+  --sa-radius-xl: 16px;
+
+  /* --- Elevation (exactly two levels) ------------------------------------ */
+  --sa-shadow-1: 0 1px 2px rgba(16, 26, 36, 0.06), 0 1px 1px rgba(16, 26, 36, 0.04);
+  --sa-shadow-2: 0 8px 24px -8px rgba(16, 26, 36, 0.18), 0 2px 6px -2px rgba(16, 26, 36, 0.08);
+
+  /* --- Type -------------------------------------------------------------- */
+  --sa-font-sans: 'Public Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sa-text-2xs: 0.75rem; /* 12px — uppercase micro labels only */
+  --sa-text-xs: 0.8125rem; /* 13px — dense metadata, table footers */
+  --sa-text-sm: 0.875rem; /* 14px — secondary copy */
+  --sa-text-base: 1rem; /* 16px — body baseline */
+  --sa-text-lg: 1.125rem; /* 18px — card and section titles */
+  --sa-text-xl: 1.375rem; /* 22px — sub-page titles */
+  --sa-text-2xl: 1.75rem; /* 28px — page titles */
+  --sa-text-3xl: 2.25rem; /* 36px — hero */
+
+  /* --- Motion ------------------------------------------------------------ */
+  --sa-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --sa-dur-fast: 120ms;
+  --sa-dur: 180ms;
+  --sa-dur-slow: 260ms;
+
+  /* --- Layout ------------------------------------------------------------ */
+  --sa-tap: 3rem; /* 48px minimum touch target */
+  --sa-sidebar-w: 17rem;
+  --sa-content-max: 80rem;
+}
+
+/*
+ * The resident interface keeps its existing visual identity for now, so it
+ * opts out of the Civic Signal type stack while the staff surfaces adopt it.
+ */
+.sa-resident-theme {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}

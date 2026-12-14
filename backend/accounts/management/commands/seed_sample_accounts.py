@@ -7,7 +7,7 @@ from django.db import transaction
 from accounts.models import User
 from core.choices import UserRole, UserStatus
 from core.models import Barangay
-from households.models import Household
+from households.models import Household, HouseholdMember
 
 # (username, role, barangay_name_or_None, extra_fields)
 SAMPLE_ACCOUNTS = [
@@ -74,12 +74,14 @@ class Command(BaseCommand):
 
     def _create_resident_account(self, barangays):
         secretary = User.objects.get(username='sample_secretary')
+        contact_number = '09179000001'
+        resident_email = 'sample_resident@example.invalid'
         household, created = Household.objects.get_or_create(
             household_number='SAMPLE-0001',
             defaults={
                 'barangay': barangays['Cambanac'],
                 'head_of_family': 'Sample Head of Family',
-                'contact_number': '0000000003',
+                'contact_number': contact_number,
                 'address': 'Sample Address, Cambanac, Baclayon, Bohol',
                 'purok': 'Purok 1',
                 'total_members': 4,
@@ -89,20 +91,40 @@ class Command(BaseCommand):
 
         if household.resident_user_id:
             resident = household.resident_user
-            return ('sample_resident', UserRole.RESIDENT, 'Cambanac', 'already exists - password unchanged')
+            resident.email = resident.email or resident_email
+            resident.contact_number = contact_number
+            resident.save(update_fields=['email', 'contact_number'])
+            password_note = 'already exists - password unchanged'
+        else:
+            resident = User(
+                username='sample_resident',
+                email=resident_email,
+                contact_number=contact_number,
+                role=UserRole.RESIDENT,
+                barangay=household.barangay,
+                status=UserStatus.ACTIVE,
+            )
+            password = secrets.token_urlsafe(24)
+            resident.set_password(password)
+            resident.save()
+            household.resident_user = resident
+            password_note = password
 
-        resident = User(
-            username='sample_resident',
-            role=UserRole.RESIDENT,
-            barangay=household.barangay,
-            status=UserStatus.ACTIVE,
+        household.contact_number = contact_number
+        household.save(update_fields=['contact_number', 'resident_user'])
+
+        HouseholdMember.objects.update_or_create(
+            household=household,
+            relationship='Head',
+            defaults={
+                'full_name': 'Sample Head of Family',
+                'age': 40,
+                'sex': 'Male',
+                'email': resident_email,
+                'contact_number': contact_number,
+            },
         )
-        password = secrets.token_urlsafe(24)
-        resident.set_password(password)
-        resident.save()
-        household.resident_user = resident
-        household.save(update_fields=['resident_user'])
-        return ('sample_resident', UserRole.RESIDENT, 'Cambanac', password)
+        return ('sample_resident', UserRole.RESIDENT, 'Cambanac', password_note)
 
     def _print_summary(self, summary):
         self.stdout.write('')

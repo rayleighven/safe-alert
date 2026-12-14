@@ -45,8 +45,15 @@ export function createResidentAccount(data) {
   return api.post('/auth/users/create-resident/', data)
 }
 
-export function listBarangayAccounts() {
-  return api.get('/auth/users/')
+// Paginated/filtered when params are passed (page, page_size, search, purok,
+// status, role_group); callers that pass nothing keep the plain list.
+export function listBarangayAccounts(params) {
+  return params ? api.get('/auth/users/', { params }) : api.get('/auth/users/')
+}
+
+// Tab counts for the Accounts page, narrowed by the current search/purok/status.
+export function listAccountRoleCounts(params) {
+  return params ? api.get('/auth/users/role-counts/', { params }) : api.get('/auth/users/role-counts/')
 }
 
 export function createBarangayAccount(data) {
@@ -55,4 +62,9 @@ export function createBarangayAccount(data) {
 
 export function updateBarangayAccount(userId, data) {
   return api.patch(`/auth/users/${userId}/`, data)
+}
+
+// Audit trail (Barangay Secretary only). Paginated server-side, 50 per page.
+export function listAuditLogs(params) {
+  return params ? api.get('/auth/audit-logs/', { params }) : api.get('/auth/audit-logs/')
 }

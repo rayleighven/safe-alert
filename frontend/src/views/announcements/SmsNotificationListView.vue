@@ -92,9 +92,9 @@
           class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
         >
           <option value="All">All households in Barangay</option>
-          <option value="High Priority">High priority households only</option>
-          <option value="Medium">Medium priority households</option>
-          <option value="Low">Low priority households</option>
+          <option value="High Priority">High vulnerability households only</option>
+          <option value="Medium">Moderate vulnerability households</option>
+          <option value="Low">Low vulnerability households</option>
           <option value="Custom">Choose specific households</option>
         </select>
       </div>
@@ -209,21 +209,22 @@
           <span>{{ n.total_recipients }} total recipients</span>
         </div>
 
-        <!-- Delivery Log Drawer/Accordion -->
-        <div v-if="n.logs && n.logs.length > 0" class="mt-4 border-t border-slate-100 pt-3">
+        <!-- Delivery Log Drawer/Accordion (logs load on demand from the detail endpoint) -->
+        <div v-if="n.total_recipients > 0" class="mt-4 border-t border-slate-100 pt-3">
           <button
             type="button"
             class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors"
             @click="toggleLogs(n.sms_id)"
           >
-            <span>{{ expandedLogs[n.sms_id] ? 'Hide' : 'View' }} delivery audit log ({{ n.logs.length }} records)</span>
+            <span>{{ expandedLogs[n.sms_id] ? 'Hide' : 'View' }} delivery audit log ({{ n.logs?.length ?? n.total_recipients }} records)</span>
             <svg class="h-3.5 w-3.5 transition-transform" :class="{ 'rotate-180': expandedLogs[n.sms_id] }" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
             </svg>
           </button>
 
           <div v-if="expandedLogs[n.sms_id]" class="mt-3 overflow-x-auto rounded-xl border border-slate-100">
-            <table class="w-full text-left text-xs">
+            <p v-if="!n.logs" class="px-3 py-3 text-xs text-slate-500">Loading delivery log…</p>
+            <table v-else class="w-full text-left text-xs">
               <thead class="border-b border-slate-100 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
                   <th class="py-2 px-3">Contact Number</th>
@@ -252,20 +253,24 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as householdsApi from '@/services/householdsApi'
+import { listResults } from '@/services/api'
+import { confirmAction } from '@/services/confirm'
 
 // Every barangay official account can send; the municipal MDRRMO account and
-// residents cannot (the API enforces the same rule).
+// residents cannot (the API enforces the same rule). Healthworkers no longer
+// have this workspace.
 const SMS_SENDER_ROLES = [
   'Barangay Secretary',
   'BDRRMC Chairperson',
   'Barangay Kagawad/Tanod',
-  'Barangay Healthworker',
 ]
 
 const authStore = useAuthStore()
+const router = useRouter()
 
 const notifications = ref([])
 const households = ref([])
@@ -309,7 +314,16 @@ function formatDate(dateStr) {
   return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(dateStr))
 }
 
-function toggleLogs(smsId) {
+async function toggleLogs(smsId) {
+  const notification = notifications.value.find((item) => item.sms_id === smsId)
+  if (!expandedLogs[smsId] && notification && !notification.logs) {
+    try {
+      const response = await announcementsApi.getSmsNotification(smsId)
+      notification.logs = response.data.logs || []
+    } catch {
+      notification.logs = []
+    }
+  }
   expandedLogs[smsId] = !expandedLogs[smsId]
 }
 
@@ -321,21 +335,34 @@ function toggleForm() {
 async function loadData() {
   isLoading.value = true
   try {
-    const requests = [announcementsApi.listSmsNotifications()]
+    const requests = [announcementsApi.listSmsNotifications({ page_size: 50 })]
     // Only senders need the household picker; read-only accounts skip it.
-    if (canSendSms.value) requests.push(householdsApi.listHouseholds())
+    if (canSendSms.value) requests.push(householdsApi.listHouseholds({ page_size: 200 }))
     const [notificationsRes, householdsRes] = await Promise.all(requests)
-    notifications.value = notificationsRes.data
-    if (householdsRes) households.value = householdsRes.data
+    notifications.value = listResults(notificationsRes)
+    if (householdsRes) households.value = listResults(householdsRes)
   } finally {
     isLoading.value = false
   }
 }
 
-onMounted(loadData)
+onMounted(() => {
+  // SMS broadcasts are not part of the Barangay Healthworker's workspace; the
+  // nav entry is hidden for that role, so a direct URL goes back to the dashboard.
+  if (role.value === 'Barangay Healthworker') {
+    router.replace({ name: 'dashboard' })
+    return
+  }
+  loadData()
+})
 
 async function handleSend() {
-  if (!window.confirm('Send this broadcast now? SMS messages cannot be recalled once sent.')) return
+  const confirmed = await confirmAction({
+    title: 'Send this SMS broadcast?',
+    message: 'SMS messages cannot be recalled once sent.',
+    confirmLabel: 'Send broadcast',
+  })
+  if (!confirmed) return
   isSending.value = true
   formError.value = ''
   actionMessage.value = ''
@@ -353,7 +380,9 @@ async function handleSend() {
     showForm.value = false
     await loadData()
     actionSuccess.value = true
-    actionMessage.value = `Broadcast sent — ${data.sent_count} delivered, ${data.failed_count} failed of ${data.total_recipients} recipient(s).`
+    actionMessage.value = data.status === 'Pending' && !data.sent_count
+      ? `Broadcast queued for ${data.total_recipients} recipient(s). Delivery will continue in the background.`
+      : `Broadcast sent — ${data.sent_count} delivered, ${data.failed_count} failed of ${data.total_recipients} recipient(s).`
   } catch (error) {
     const data = error.response?.data
     formError.value = data

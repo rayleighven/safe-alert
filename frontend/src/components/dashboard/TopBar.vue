@@ -6,11 +6,11 @@
     </div>
 
     <!-- Desktop Operational TopBar -->
-    <header class="hidden h-16 items-center justify-between border-b border-slate-200/80 bg-white px-8 lg:flex">
+    <header class="hidden h-16 items-center justify-between gap-4 border-b border-line bg-surface px-6 lg:flex xl:px-8">
       <!-- Quick Search / Filter Bar -->
-      <div class="relative w-80">
-        <label for="topbar-search" class="sr-only">Search households, centers, reports</label>
-        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400" aria-hidden="true">
+      <div class="relative w-80 max-w-full">
+        <label for="topbar-search" class="sr-only">Search household records</label>
+        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint" aria-hidden="true">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
           </svg>
@@ -19,80 +19,81 @@
           id="topbar-search"
           v-model="searchQuery"
           type="search"
-          placeholder="Search households, centers, reports..."
-          class="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pl-9 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+          placeholder="Search household records…"
+          class="h-11 w-full rounded-md border border-line bg-sunken pl-9 pr-3 text-sm font-medium text-ink placeholder:text-ink-faint transition-colors focus:border-navy focus:bg-surface focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
           @keydown.enter="handleSearch"
         />
       </div>
 
       <!-- Operational Status & User Controls -->
-      <div class="ml-6 flex min-w-0 items-center gap-3.5">
+      <div class="flex min-w-0 items-center gap-2.5">
         <!-- Live Clock -->
         <CurrentDateTime />
 
         <!-- Barangay Location Badge -->
-        <div class="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs">
-          <span class="relative flex h-2 w-2">
-            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+        <div class="flex items-center gap-2 rounded-md border border-line bg-sunken px-3 py-2 text-sm font-medium text-ink-secondary">
+          <span class="relative flex h-2 w-2" aria-hidden="true">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-ok opacity-60" />
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-ok" />
           </span>
-          <span>{{ locationLabel }}</span>
+          <span class="whitespace-nowrap">{{ locationLabel }}</span>
         </div>
 
         <!-- Advisory Quick Link -->
         <router-link
           to="/announcements"
-          class="flex items-center gap-1.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+          class="flex min-h-11 items-center gap-2 rounded-md border border-ochre-line bg-ochre-soft px-3 text-sm font-semibold text-ochre-strong transition-colors hover:bg-ochre-line"
           title="View community announcements and advisories"
         >
-          <svg class="h-3.5 w-3.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
           </svg>
-          <span>Advisories</span>
+          <span class="whitespace-nowrap">Advisories</span>
         </router-link>
 
         <!-- Profile Menu Dropdown -->
         <div ref="profileMenuRef" class="relative">
           <button
             type="button"
-            class="flex items-center gap-2.5 rounded-xl border border-transparent p-1 transition-colors hover:border-slate-200 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            class="flex min-h-11 items-center gap-2.5 rounded-md border border-transparent px-1.5 transition-colors hover:border-line hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
             :aria-expanded="isProfileMenuOpen"
             aria-haspopup="true"
             @click="toggleProfileMenu"
           >
-            <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-blue-100 text-xs font-bold text-blue-700 ring-1 ring-blue-200">
-              <img v-if="authStore.user?.avatar" :src="authStore.user.avatar" alt="" class="h-full w-full object-cover" />
+            <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-md border border-line bg-navy-soft text-xs font-bold text-navy">
+              <MediaImage v-if="authStore.user?.avatar" :src="authStore.user.avatar" alt="" class="h-full w-full object-cover"><template #fallback>{{ userInitials }}</template></MediaImage>
               <span v-else>{{ userInitials }}</span>
             </div>
-            <div class="hidden text-left sm:block">
-              <p class="text-xs font-semibold text-slate-800 leading-tight">{{ displayName }}</p>
-              <p class="text-[10px] text-slate-500 leading-tight">{{ authStore.user?.role }}</p>
+            <div class="hidden text-left xl:block">
+              <p class="text-sm font-semibold leading-tight text-ink">{{ displayName }}</p>
+              <p class="truncate text-xs leading-tight text-ink-faint">{{ authStore.user?.role }}</p>
             </div>
-            <svg class="h-3.5 w-3.5 text-slate-400 transition-transform" :class="{ 'rotate-180': isProfileMenuOpen }" viewBox="0 0 20 20" fill="currentColor">
+            <svg class="h-4 w-4 text-ink-faint transition-transform duration-150" :class="{ 'rotate-180': isProfileMenuOpen }" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
               <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
             </svg>
           </button>
 
           <div
             v-if="isProfileMenuOpen"
-            class="absolute right-0 top-full z-40 mt-2 w-52 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 shadow-xl transition-all"
+            class="absolute right-0 top-full z-40 mt-2 w-56 overflow-hidden rounded-lg border border-line bg-surface py-1.5 shadow-[var(--sa-shadow-2)]"
+            @keydown.esc="closeProfileMenu"
           >
-            <div class="border-b border-slate-100 px-3.5 py-2">
-              <p class="text-xs font-bold text-slate-800">{{ displayName }}</p>
-              <p class="text-[11px] text-slate-500">{{ authStore.user?.username || authStore.user?.role }}</p>
+            <div class="border-b border-line px-3.5 py-2.5">
+              <p class="text-sm font-semibold text-ink">{{ displayName }}</p>
+              <p class="truncate text-xs text-ink-faint">{{ authStore.user?.username || authStore.user?.role }}</p>
             </div>
-            <div class="flex flex-col py-1 text-xs">
-              <router-link to="/profile" class="menu-link flex items-center gap-2" @click="closeProfileMenu">
-                <svg class="h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <div class="flex flex-col py-1">
+              <router-link to="/profile" class="menu-link" @click="closeProfileMenu">
+                <svg class="h-4 w-4 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
                 </svg>
-                <span>Profile Settings</span>
+                <span>Profile settings</span>
               </router-link>
-              <button type="button" class="menu-link flex items-center gap-2 text-red-600 hover:bg-red-50 hover:text-red-700" @click="handleLogout">
-                <svg class="h-4 w-4 text-red-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <button type="button" class="menu-link text-danger hover:bg-danger-soft hover:text-danger" @click="handleLogout">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
                 </svg>
-                <span>Logout</span>
+                <span>Log out</span>
               </button>
             </div>
           </div>
@@ -106,7 +107,6 @@
       title="Log out of SAFE-ALERT?"
       message="You will need to sign in again to access your account."
       confirm-label="Log out"
-      confirm-class="bg-red-600 hover:bg-red-700"
       title-id="topbar-logout-confirmation"
       @cancel="showLogoutConfirm = false"
       @confirm="confirmLogout"
@@ -121,6 +121,7 @@ import { useAuthStore } from '@/stores/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import CurrentDateTime from '@/components/CurrentDateTime.vue'
+import MediaImage from '@/components/MediaImage.vue'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -174,6 +175,6 @@ async function confirmLogout() {
 
 <style scoped>
 .menu-link {
-  @apply px-3.5 py-2 text-slate-700 transition-colors hover:bg-slate-50 hover:text-blue-600 font-medium;
+  @apply flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-medium text-ink-secondary transition-colors hover:bg-sunken hover:text-ink;
 }
 </style>

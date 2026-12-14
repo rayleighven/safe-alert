@@ -22,6 +22,15 @@
             <option v-for="purok in availablePuroks" :key="purok" :value="purok">{{ purok }}</option>
           </select>
         </label>
+        <label class="block min-w-32 sm:w-36">
+          <span class="sr-only">Filter accounts by status</span>
+          <select v-model="statusFilter" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+            <option value="">All statuses</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+            <option value="Archived">Archived</option>
+          </select>
+        </label>
         <button type="button" class="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50" @click="toggleResidentForm">
           {{ showResidentCreateForm ? 'Close resident form' : 'Add resident account' }}
         </button>
@@ -153,13 +162,15 @@
           </p>
           <p class="mt-1 text-xs text-slate-500">Generated from the household number — no typing, no collisions, and easy to look up later.</p>
         </div>
-        <div>
-          <label for="resident-first-name" class="mb-1 block text-sm font-medium text-slate-700">First name <span class="font-normal text-slate-400">(optional)</span></label>
-          <input id="resident-first-name" v-model.trim="newResident.first_name" class="form-input" />
-        </div>
-        <div>
-          <label for="resident-last-name" class="mb-1 block text-sm font-medium text-slate-700">Last name <span class="font-normal text-slate-400">(optional)</span></label>
-          <input id="resident-last-name" v-model.trim="newResident.last_name" class="form-input" />
+        <div class="sm:col-span-2">
+          <span class="mb-1 block text-sm font-medium text-slate-700">Head of family</span>
+          <p class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700">
+            {{ selectedHousehold?.head_of_family || 'Select a household' }}
+          </p>
+          <p class="mt-1 text-xs text-slate-500">
+            The resident account is always created for the head of the family. The name and email come from the
+            household record — they cannot be typed here.
+          </p>
         </div>
         <fieldset class="sm:col-span-2">
           <legend class="mb-2 text-sm font-medium text-slate-700">Deliver generated credentials</legend>
@@ -184,10 +195,32 @@
       </div>
     </form>
 
+    <!-- Account-type tabs. Most of a barangay's accounts are Residents, so the
+         staff roster loads first and residents are paged separately. -->
+    <div v-if="!isLoading" class="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Account type">
+      <button
+        v-for="tab in ROLE_TABS"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :aria-selected="roleGroup === tab.id"
+        :class="roleGroup === tab.id
+          ? 'border-blue-500 bg-blue-50 text-blue-800 ring-1 ring-blue-200'
+          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'"
+        class="inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors"
+        @click="roleGroup = tab.id"
+      >
+        {{ tab.label }}
+        <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold tabular-nums text-slate-600">
+          {{ roleCounts[tab.countKey] ?? 0 }}
+        </span>
+      </button>
+    </div>
+
     <div v-if="isLoading" class="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm">Loading accounts...</div>
     <div v-else-if="errorMessage" class="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ errorMessage }}</div>
     <div v-else class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto" :class="isPageLoading ? 'opacity-60 transition-opacity' : ''">
         <table class="w-full min-w-[700px] text-left text-sm">
           <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
@@ -203,7 +236,7 @@
               <td class="px-5 py-4">
                 <div class="flex items-center gap-3">
                   <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-xs font-bold text-blue-700">
-                    <img v-if="account.avatar" :src="account.avatar" alt="" class="h-full w-full object-cover" />
+                    <MediaImage v-if="account.avatar" :src="account.avatar" alt="" class="h-full w-full object-cover"><template #fallback>{{ initials(account) }}</template></MediaImage>
                     <span v-else>{{ initials(account) }}</span>
                   </div>
                   <div>
@@ -224,20 +257,38 @@
                 </div>
               </td>
               <td class="px-5 py-4 text-slate-700">{{ account.role }}</td>
-              <td class="px-5 py-4 text-slate-600">{{ account.assigned_purok || '—' }}</td>
+              <td class="px-5 py-4 text-slate-600">
+                <template v-if="account.role === 'Barangay Healthworker'">
+                  <label class="sr-only" :for="`purok-${account.user_id}`">Assigned purok for {{ account.username }}</label>
+                  <select
+                    :id="`purok-${account.user_id}`"
+                    :value="account.assigned_purok || ''"
+                    :disabled="savingPurokId === account.user_id || account.status === 'Archived'"
+                    class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait disabled:bg-slate-100"
+                    @change="handlePurokChange(account, $event)"
+                  >
+                    <option value="" disabled>Select purok</option>
+                    <option v-for="purok in purokChoicesFor(account)" :key="purok" :value="purok">{{ purok }}</option>
+                  </select>
+                </template>
+                <span v-else>{{ account.assigned_purok || '—' }}</span>
+              </td>
               <td class="px-5 py-4">
                 <label class="sr-only" :for="`status-${account.user_id}`">Account status for {{ account.username }}</label>
                 <select
                   :id="`status-${account.user_id}`"
                   :value="account.status"
-                  :disabled="savingStatusId === account.user_id || account.role === 'Barangay Secretary'"
-                  :title="account.role === 'Barangay Secretary' ? 'The Barangay Secretary account must stay active' : ''"
+                  :disabled="savingStatusId === account.user_id || account.role === 'Barangay Secretary' || account.status === 'Archived'"
+                  :title="account.status === 'Archived'
+                    ? 'Archived accounts are restored from the Archives page'
+                    : (account.role === 'Barangay Secretary' ? 'The Barangay Secretary account must stay active' : '')"
                   :class="statusClass(account.status)"
                   class="rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait"
                   @change="handleStatusChange(account, $event)"
                 >
                   <option>Active</option>
                   <option>Inactive</option>
+                  <option v-if="account.status === 'Archived'" disabled>Archived</option>
                 </select>
               </td>
             </tr>
@@ -259,10 +310,41 @@
             </tr>
             </template>
             <tr v-if="filteredAccounts.length === 0">
-              <td colspan="4" class="px-5 py-10 text-center text-slate-500">No matching accounts found.</td>
+              <td colspan="4" class="px-5 py-10 text-center text-slate-500">
+                <template v-if="hasFilters">No accounts match these filters.</template>
+                <template v-else-if="roleGroup === 'staff'">No barangay staff accounts found.</template>
+                <template v-else>No accounts found.</template>
+              </td>
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-5 py-3 text-sm text-slate-600">
+        <span v-if="isPageLoading" class="inline-flex items-center gap-2 font-medium text-blue-700" role="status">
+          <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true" />
+          Loading page {{ page }}...
+        </span>
+        <span v-else>Showing {{ pageStart }}&ndash;{{ pageEnd }} of {{ totalCount }} account(s)</span>
+
+        <div v-if="totalPages > 1" class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="page <= 1 || isPageLoading"
+            class="min-h-10 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+            @click="goToPage(page - 1)"
+          >
+            Previous
+          </button>
+          <span class="tabular-nums">Page {{ page }} of {{ totalPages }}</span>
+          <button
+            type="button"
+            :disabled="page >= totalPages || isPageLoading"
+            class="min-h-10 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
+            @click="goToPage(page + 1)"
+          >
+            Next
+          </button>
+        </div>
       </div>
     </div>
     <div v-if="credentialNotice" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" @click.self="closeCredentialNotice" @keydown.escape="closeCredentialNotice">
@@ -285,16 +367,34 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import * as authApi from '@/services/authApi'
 import * as householdsApi from '@/services/householdsApi'
 import { residentUsernamePreview, suggestStaffUsername } from '@/services/username'
+import { confirmAction } from '@/services/confirm'
 import { useAuthStore } from '@/stores/auth'
+import MediaImage from '@/components/MediaImage.vue'
 
 const authStore = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+const PAGE_SIZE = 50
+const ROLE_TABS = [
+  { id: 'staff', label: 'Barangay staff', countKey: 'staff' },
+  { id: 'residents', label: 'Residents', countKey: 'residents' },
+  { id: 'all', label: 'All accounts', countKey: 'total' },
+]
+
 const accounts = ref([])
-const search = ref('')
-const purokFilter = ref('')
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const purokFilter = ref(typeof route.query.purok === 'string' ? route.query.purok : '')
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
+const roleGroup = ref(ROLE_TABS.some((tab) => tab.id === route.query.tab) ? String(route.query.tab) : 'staff')
+const roleCounts = ref({ total: 0, staff: 0, residents: 0 })
+const page = ref(Math.max(1, Number(route.query.page) || 1))
+const totalCount = ref(0)
+const isPageLoading = ref(false)
 const isLoading = ref(true)
 const errorMessage = ref('')
 const showCreateForm = ref(false)
@@ -304,6 +404,7 @@ const createError = ref('')
 const isCreatingResident = ref(false)
 const residentCreateError = ref('')
 const savingStatusId = ref(null)
+const savingPurokId = ref(null)
 const expandedHouseholdUserId = ref(null)
 const loadingHouseholdUserId = ref(null)
 const householdMembersByUser = ref({})
@@ -336,7 +437,7 @@ const purokOptions = computed(() => puroks.value)
 const residentCandidates = ref([])
 const residentSearch = ref('')
 const isLoadingCandidates = ref(false)
-const newResident = reactive({ household_id: '', first_name: '', last_name: '', credential_delivery: 'email' })
+const newResident = reactive({ household_id: '', credential_delivery: 'email' })
 const filteredResidentCandidates = computed(() => {
   const term = residentSearch.value.trim().toLowerCase()
   if (!term) return residentCandidates.value
@@ -348,32 +449,107 @@ const selectedHousehold = computed(() => residentCandidates.value.find((househol
 const residentUsername = computed(() => (
   selectedHousehold.value ? residentUsernamePreview(selectedHousehold.value.household_number) : ''
 ))
-const availablePuroks = computed(() => [...new Set(accounts.value.map((account) => account.assigned_purok).filter(Boolean))]
-  .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })))
-const filteredAccounts = computed(() => {
-  const term = search.value.trim().toLowerCase()
-  return accounts.value.filter((account) => {
-    const matchesSearch = !term || [account.username, account.first_name, account.last_name, account.email, account.role, account.assigned_purok]
-      .some((value) => value?.toLowerCase().includes(term))
-    const matchesPurok = !purokFilter.value || account.assigned_purok === purokFilter.value
-    return matchesSearch && matchesPurok
-  })
+const availablePuroks = computed(() => [...new Set(puroks.value)].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })))
+const filteredAccounts = computed(() => accounts.value)
+const hasFilters = computed(() => Boolean(search.value.trim() || purokFilter.value || statusFilter.value))
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
+const pageStart = computed(() => (totalCount.value === 0 ? 0 : (page.value - 1) * PAGE_SIZE + 1))
+const pageEnd = computed(() => Math.min(page.value * PAGE_SIZE, totalCount.value))
+
+async function loadAccounts({ pageSpinner = false } = {}) {
+  if (pageSpinner) isPageLoading.value = true
+  errorMessage.value = ''
+  try {
+    const params = { page: page.value, page_size: PAGE_SIZE }
+    const term = search.value.trim()
+    if (term) params.search = term
+    if (purokFilter.value) params.purok = purokFilter.value
+    if (statusFilter.value) params.status = statusFilter.value
+    if (roleGroup.value !== 'all') params.role_group = roleGroup.value
+    const response = await authApi.listBarangayAccounts(params)
+    accounts.value = response.data.results
+    totalCount.value = response.data.count
+  } catch (error) {
+    // A bookmarked page that no longer exists (filters shrank the list) falls
+    // back to page 1 instead of showing an error.
+    if (error.response?.status === 404 && page.value > 1) {
+      page.value = 1
+      syncQuery()
+      isLoading.value = false
+      isPageLoading.value = false
+      return loadAccounts({ pageSpinner: true })
+    }
+    accounts.value = []
+    totalCount.value = 0
+    errorMessage.value = 'Unable to load barangay accounts.'
+  } finally {
+    isLoading.value = false
+    isPageLoading.value = false
+  }
+}
+
+async function loadRoleCounts() {
+  try {
+    const params = {}
+    const term = search.value.trim()
+    if (term) params.search = term
+    if (purokFilter.value) params.purok = purokFilter.value
+    if (statusFilter.value) params.status = statusFilter.value
+    const response = await authApi.listAccountRoleCounts(params)
+    roleCounts.value = { total: 0, staff: 0, residents: 0, ...response.data }
+  } catch {
+    roleCounts.value = { total: 0, staff: 0, residents: 0 }
+  }
+}
+
+async function refreshAccounts() {
+  await Promise.all([loadAccounts(), loadRoleCounts()])
+}
+
+function goToPage(nextPage) {
+  if (nextPage < 1 || nextPage > totalPages.value || nextPage === page.value) return
+  page.value = nextPage
+  syncQuery()
+  loadAccounts({ pageSpinner: true })
+}
+
+// Filters and page live in the URL so a secretary can bookmark or refresh the
+// exact view (role tab, search, purok, status, page).
+function syncQuery() {
+  const query = {}
+  if (roleGroup.value !== 'staff') query.tab = roleGroup.value
+  const term = search.value.trim()
+  if (term) query.q = term
+  if (purokFilter.value) query.purok = purokFilter.value
+  if (statusFilter.value) query.status = statusFilter.value
+  if (page.value > 1) query.page = String(page.value)
+  router.replace({ query })
+}
+
+// Changing a filter or tab always starts again at page 1; typing is debounced
+// so one request is made instead of one per keystroke.
+let filterTimer = null
+watch([search, purokFilter, statusFilter, roleGroup], () => {
+  page.value = 1
+  syncQuery()
+  clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    loadAccounts({ pageSpinner: true })
+    loadRoleCounts()
+  }, 250)
 })
 
 onMounted(async () => {
   try {
-    const [accountsResponse, puroksResponse] = await Promise.all([
-      authApi.listBarangayAccounts(),
-      householdsApi.listPuroks(),
-    ])
-    accounts.value = accountsResponse.data
+    const puroksResponse = await householdsApi.listPuroks()
     puroks.value = puroksResponse.data
   } catch {
-    errorMessage.value = 'Unable to load barangay accounts.'
-  } finally {
-    isLoading.value = false
+    puroks.value = []
   }
+  await refreshAccounts()
 })
+
+onBeforeUnmount(() => clearTimeout(filterTimer))
 
 async function toggleResidentForm() {
   if (showResidentCreateForm.value) {
@@ -431,6 +607,14 @@ async function handleCreateAccount() {
     createError.value = 'Please select how to deliver credentials (email or screen).'
     return
   }
+  const confirmed = await confirmAction({
+    title: 'Create this account?',
+    message: `${newAccount.first_name} ${newAccount.last_name} will get a ${newAccount.role} account for ${assignedPurok}.`,
+    confirmLabel: 'Create account',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isCreating.value = true
   createError.value = ''
   try {
@@ -438,12 +622,12 @@ async function handleCreateAccount() {
     // inactive later from the list.
     const response = await authApi.createBarangayAccount({ ...newAccount, assigned_purok: assignedPurok })
     showCredentialNotice(response.data)
-    const account = { ...response.data }
-    delete account.temporary_password
-    accounts.value.push(account)
     if (!puroks.value.includes(assignedPurok)) {
       puroks.value = [...puroks.value, assignedPurok].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
     }
+    // The list is paginated: refetch instead of assuming the new row is on the
+    // current page (its username decides where it sorts).
+    await refreshAccounts()
     usernameManuallyEdited.value = false
     Object.assign(newAccount, {
       username: '', first_name: '', last_name: '', email: '', contact_number: '', credential_delivery: 'email',
@@ -469,6 +653,14 @@ async function handleCreateResidentAccount() {
     residentCreateError.value = 'Please select how to deliver credentials (email or screen).'
     return
   }
+  const confirmed = await confirmAction({
+    title: 'Create this resident account?',
+    message: 'A login will be created for the selected household.',
+    confirmLabel: 'Create account',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isCreatingResident.value = true
   residentCreateError.value = ''
   try {
@@ -476,13 +668,12 @@ async function handleCreateResidentAccount() {
     // is also where the credentials go.
     const response = await authApi.createResidentAccount({ ...newResident })
     showCredentialNotice(response.data)
-    const account = { ...response.data }
-    delete account.temporary_password
-    accounts.value.push(account)
     residentCandidates.value = residentCandidates.value.filter(
       (household) => household.household_id !== newResident.household_id,
     )
-    Object.assign(newResident, { household_id: '', first_name: '', last_name: '', credential_delivery: 'email' })
+    // Refresh the (paginated) list and tab counts rather than pushing a row.
+    await refreshAccounts()
+    Object.assign(newResident, { household_id: '', credential_delivery: 'email' })
     showResidentCreateForm.value = false
   } catch (error) {
     const data = error.response?.data
@@ -546,15 +737,69 @@ async function loadHouseholdMembers(account) {
 async function handleStatusChange(account, event) {
   const status = event.target.value
   if (status === account.status) return
+  const confirmed = await confirmAction({
+    title: status === 'Active' ? 'Activate this account?' : 'Deactivate this account?',
+    message: status === 'Active'
+      ? `${account.username} will be able to sign in again.`
+      : `${account.username} will no longer be able to sign in.`,
+    confirmLabel: status === 'Active' ? 'Activate' : 'Deactivate',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) {
+    event.target.value = account.status
+    return
+  }
+
   savingStatusId.value = account.user_id
   try {
     const response = await authApi.updateBarangayAccount(account.user_id, { status })
     Object.assign(account, response.data)
+    // The tab counts are status-aware; a status filter also changes this page.
+    await loadRoleCounts()
+    if (statusFilter.value) await loadAccounts()
   } catch (error) {
     event.target.value = account.status
     errorMessage.value = error.response?.data?.status?.[0] || 'Unable to update the account status.'
   } finally {
     savingStatusId.value = null
+  }
+}
+
+function purokChoicesFor(account) {
+  const values = new Set(purokOptions.value)
+  if (account.assigned_purok) values.add(account.assigned_purok)
+  return [...values].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+}
+
+async function handlePurokChange(account, event) {
+  const purok = event.target.value
+  if (!purok || purok === account.assigned_purok) return
+  const confirmed = await confirmAction({
+    title: 'Change assigned purok?',
+    message: `${account.username} will be assigned to ${purok}. Their household edit access will follow this purok.`,
+    confirmLabel: 'Change purok',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) {
+    event.target.value = account.assigned_purok || ''
+    return
+  }
+
+  savingPurokId.value = account.user_id
+  try {
+    const response = await authApi.updateBarangayAccount(account.user_id, {
+      assigned_purok: purok,
+    })
+    Object.assign(account, response.data)
+    if (!puroks.value.includes(purok)) {
+      puroks.value = [...puroks.value, purok].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    }
+  } catch (error) {
+    event.target.value = account.assigned_purok || ''
+    errorMessage.value = error.response?.data?.assigned_purok?.[0]
+      || 'Unable to update the assigned purok.'
+  } finally {
+    savingPurokId.value = null
   }
 }
 </script>

@@ -1,5 +1,6 @@
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
 from decouple import config
 
@@ -37,6 +38,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'core.security.SecurityHeadersMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -66,20 +68,37 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': config('DB_NAME'),
-        'USER': config('DB_USER'),
-        'PASSWORD': config('DB_PASSWORD'),
-        'HOST': config('DB_HOST'),
-        'PORT': config('DB_PORT'),
-        # PostgreSQL verifies encrypted connections in production when the
-        # deployment supplies sslmode=verify-full (and a CA certificate, if
-        # required by the provider). "prefer" keeps local development simple.
-        'OPTIONS': {'sslmode': config('DB_SSLMODE', default='prefer')},
+DATABASE_URL = config('DATABASE_URL', default='').strip()
+
+if DATABASE_URL:
+    _db = urlparse(DATABASE_URL)
+    _db_query = parse_qs(_db.query)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': _db.path.lstrip('/'),
+            'USER': unquote(_db.username or ''),
+            'PASSWORD': unquote(_db.password or ''),
+            'HOST': _db.hostname or '',
+            'PORT': str(_db.port or 5432),
+            'OPTIONS': {'sslmode': _db_query.get('sslmode', [config('DB_SSLMODE', default='require')])[0]},
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': config('DB_NAME'),
+            'USER': config('DB_USER'),
+            'PASSWORD': config('DB_PASSWORD'),
+            'HOST': config('DB_HOST'),
+            'PORT': config('DB_PORT'),
+            # PostgreSQL verifies encrypted connections in production when the
+            # deployment supplies sslmode=verify-full (and a CA certificate, if
+            # required by the provider). "prefer" keeps local development simple.
+            'OPTIONS': {'sslmode': config('DB_SSLMODE', default='prefer')},
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -94,6 +113,11 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = 'static/'
+STATIC_ROOT = Path(config('DJANGO_STATIC_ROOT', default=str(BASE_DIR / 'staticfiles'))).resolve()
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+}
 MEDIA_URL = '/media/'
 # Can be mounted to a persistent volume in hosted deployments; file names in
 # the database remain stable across restarts and API instances.
@@ -124,8 +148,10 @@ SECURE_SSL_REDIRECT = config('DJANGO_SECURE_SSL_REDIRECT', default=not DEBUG, ca
 if config('DJANGO_BEHIND_HTTPS_PROXY', default=False, cast=bool):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_HSTS_SECONDS = 31_536_000 if SECURE_SSL_REDIRECT else 0
-SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_SSL_REDIRECT
-SECURE_HSTS_PRELOAD = SECURE_SSL_REDIRECT
+SECURE_HSTS_INCLUDE_SUBDOMAINS = config(
+    'DJANGO_HSTS_INCLUDE_SUBDOMAINS', default=False, cast=bool,
+)
+SECURE_HSTS_PRELOAD = config('DJANGO_HSTS_PRELOAD', default=False, cast=bool)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
 X_FRAME_OPTIONS = 'DENY'
@@ -153,6 +179,10 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+    # List endpoints are paginated by default (50 per page, clamp at 200) so a
+    # single request can never download a whole table.
+    'DEFAULT_PAGINATION_CLASS': 'core.pagination.StandardResultsSetPagination',
+    'PAGE_SIZE': 50,
     'DEFAULT_THROTTLE_CLASSES': (
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
@@ -177,6 +207,10 @@ SIMPLE_JWT = {
     'USER_ID_FIELD': 'user_id',
     'USER_ID_CLAIM': 'user_id',
     'UPDATE_LAST_LOGIN': True,
+    # A disabled/archived account must not be able to exchange a still-valid
+    # refresh token for a new access token. `is_active` alone is insufficient
+    # because the account API changes `status`.
+    'USER_AUTHENTICATION_RULE': 'accounts.authentication.is_active_account',
 }
 
 # django-axes: lock an account/IP after 3 failed login attempts, 1-minute cooldown.
@@ -217,4 +251,24 @@ PASSWORD_RESET_OTP_MAX_ATTEMPTS = config('PASSWORD_RESET_OTP_MAX_ATTEMPTS', defa
 # credentials exist. Switching to live sending is then just an env var
 # change, not a code change.
 SMS_DRY_RUN = config('SMS_DRY_RUN', default=True, cast=bool)
+# When true, a broadcast is queued (one Pending SMSLog per recipient) and the
+# request returns immediately; `python manage.py dispatch_sms_queue` performs
+# the gateway calls. Keep false for small barangays / local development.
+SMS_ASYNC = config('SMS_ASYNC', default=False, cast=bool)
 SEMAPHORE_API_KEY = config('SEMAPHORE_API_KEY', default='')
+
+# Write application logs to stdout so the hosting platform can collect them.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'standard': {'format': '{levelname} {asctime} {name}: {message}', 'style': '{'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'standard'},
+    },
+    'root': {'handlers': ['console'], 'level': config('DJANGO_LOG_LEVEL', default='INFO')},
+    'loggers': {
+        'django.request': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+    },
+}

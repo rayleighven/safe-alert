@@ -1,7 +1,11 @@
 from datetime import date
+import io
 from pathlib import Path
+from unittest.mock import patch
+import zipfile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -59,7 +63,7 @@ class BDRRMCChairpersonHouseholdAccessTests(TestCase):
         self.client.force_authenticate(self.chairperson)
         response = self.client.get(reverse('household-list'))
         self.assertEqual(response.status_code, 200)
-        household_numbers = {item['household_number'] for item in response.json()}
+        household_numbers = {item['household_number'] for item in response.json()['results']}
         self.assertIn('HH-CHAIR-001', household_numbers)
 
     def test_chairperson_can_view_household_detail(self):
@@ -77,7 +81,7 @@ class BDRRMCChairpersonHouseholdAccessTests(TestCase):
         response = self.client.get(reverse('household-members-list', args=[self.household.household_id]))
 
         self.assertEqual(response.status_code, 200, response.json())
-        self.assertEqual([member['full_name'] for member in response.json()], ['Ana Dela Cruz'])
+        self.assertEqual([member['full_name'] for member in response.json()['results']], ['Ana Dela Cruz'])
 
     def test_chairperson_cannot_create_household(self):
         self.client.force_authenticate(self.chairperson)
@@ -184,7 +188,7 @@ class NestedHouseholdBarangayScopeTests(TestCase):
             'household-members-list', args=[self.remote_household.household_id],
         ))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(len(response.json()['results']), 1)
 
 
 class HouseholdMemberCountTests(TestCase):
@@ -461,6 +465,142 @@ class RbiExcelImportTests(TestCase):
         self.assertIn('save it as .xlsx', response.json()['file'][0])
 
 
+class SpreadsheetUploadSafetyTests(TestCase):
+    """Bound XLSX archive expansion, XML parsing, row/cell counts, and columns."""
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol', contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='xlsx_safety_secretary',
+            password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY,
+            barangay=self.barangay,
+            status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    @staticmethod
+    def _build_xlsx(sheet_xml, workbook_xml=None, rels_xml=None, extra_files=None):
+        buf = io.BytesIO()
+        wb = workbook_xml or (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            b'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            b'<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>'
+            b'</workbook>'
+        )
+        rels = rels_xml or (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            b'<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>'
+            b'</Relationships>'
+        )
+        with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr('xl/workbook.xml', wb)
+            zf.writestr('xl/_rels/workbook.xml.rels', rels)
+            zf.writestr('xl/worksheets/sheet1.xml', sheet_xml)
+            for name, payload in (extra_files or {}).items():
+                zf.writestr(name, payload)
+        return buf.getvalue()
+
+    def _upload(self, content, name='upload.xlsx'):
+        upload = SimpleUploadedFile(name, content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        return self.client.post(reverse('household-import-rbi'), {'file': upload}, format='multipart')
+
+    def test_excessive_column_reference_is_rejected_without_allocation(self):
+        sheet_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<sheetData><row r="1">'
+            b'<c r="XFD1" t="inlineStr"><is><t>Boom</t></is></c>'
+            b'</row></sheetData></worksheet>'
+        )
+        response = self._upload(self._build_xlsx(sheet_xml))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('columns', response.json()['file'][0].lower())
+
+    def test_huge_column_letters_are_rejected_before_index_math(self):
+        sheet_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<sheetData><row r="1">'
+            b'<c r="ZZZZZZ1" t="inlineStr"><is><t>Boom</t></is></c>'
+            b'</row></sheetData></worksheet>'
+        )
+        response = self._upload(self._build_xlsx(sheet_xml))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('file', response.json())
+
+    def test_highly_compressed_archive_entry_is_rejected(self):
+        # 300 KB of repeated spaces inside a comment compresses to < 1 KB (ratio > 300:1).
+        padding = b' ' * (300 * 1024)
+        sheet_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<!--' + padding + b'-->'
+            b'<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Ok</t></is></c></row></sheetData>'
+            b'</worksheet>'
+        )
+        response = self._upload(self._build_xlsx(sheet_xml))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('compression ratio', response.json()['file'][0].lower())
+
+    def test_oversized_uncompressed_entry_is_rejected(self):
+        from households import xlsx_reader
+
+        sheet_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Ok</t></is></c></row></sheetData>'
+            b'</worksheet>'
+        )
+        with patch.object(xlsx_reader, 'MAX_ENTRY_UNCOMPRESSED_BYTES', 100):
+            response = self._upload(self._build_xlsx(sheet_xml))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('uncompressed size', response.json()['file'][0].lower())
+
+    def test_malformed_xml_and_doctype_are_rejected_with_clean_400(self):
+        bad_xml = b'<?xml version="1.0"?><worksheet><sheetData><row></worksheet>'
+        response = self._upload(self._build_xlsx(bad_xml))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('malformed xml', response.json()['file'][0].lower())
+
+        doctype_xml = (
+            b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "bar">]>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<sheetData/></worksheet>'
+        )
+        response_doctype = self._upload(self._build_xlsx(doctype_xml))
+        self.assertEqual(response_doctype.status_code, 400)
+        self.assertIn('xml declarations', response_doctype.json()['file'][0].lower())
+
+    def test_excessive_row_and_cell_counts_are_rejected(self):
+        from households import xlsx_reader
+
+        sheet_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<sheetData>'
+            b'<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Age</t></is></c></row>'
+            b'<row r="2"><c r="A2" t="inlineStr"><is><t>Juan</t></is></c><c r="B2"><v>30</v></c></row>'
+            b'<row r="3"><c r="A3" t="inlineStr"><is><t>Maria</t></is></c><c r="B3"><v>28</v></c></row>'
+            b'</sheetData></worksheet>'
+        )
+        payload = self._build_xlsx(sheet_xml)
+        with patch.object(xlsx_reader, 'MAX_ROWS_PER_SHEET', 2):
+            row_resp = self._upload(payload)
+        self.assertEqual(row_resp.status_code, 400)
+        self.assertIn('rows', row_resp.json()['file'][0].lower())
+
+        with patch.object(xlsx_reader, 'MAX_CELLS_PER_SHEET', 3):
+            cell_resp = self._upload(payload)
+        self.assertEqual(cell_resp.status_code, 400)
+        self.assertIn('cells', cell_resp.json()['file'][0].lower())
+
+
 class HouseholdRegistrationRulesTests(TestCase):
     """Registration rules: generated numbers, purok options, head email, flags.
 
@@ -487,7 +627,7 @@ class HouseholdRegistrationRulesTests(TestCase):
             username='registration_bhw',
             password='Correct-Horse-Battery-Staple-123!',
             role=UserRole.BARANGAY_HEALTHWORKER, barangay=self.barangay,
-            status=UserStatus.ACTIVE,
+            status=UserStatus.ACTIVE, assigned_purok='Purok 1',
         )
         self.client = APIClient()
         self.client.force_authenticate(self.secretary)
@@ -716,6 +856,24 @@ class HouseholdRegistrationRulesTests(TestCase):
         member.refresh_from_db()
         self.assertEqual(member.full_name, 'Juan Dela Cruz')
 
+    def test_healthworker_cannot_edit_a_household_outside_their_purok(self):
+        household_id = self._register(purok='Purok 2').json()['household_id']
+        household = Household.objects.get(pk=household_id)
+        member = household.members.get(full_name='Juan Dela Cruz')
+        url = reverse('household-members-detail', args=[household_id, member.member_id])
+
+        self.client.force_authenticate(self.healthworker)
+
+        # Reading the record is still allowed; changing health flags is not.
+        self.assertEqual(
+            self.client.get(reverse('household-members-list', args=[household_id])).status_code,
+            200,
+        )
+        response = self.client.patch(url, {'is_pwd': True}, format='json')
+        self.assertEqual(response.status_code, 403)
+        member.refresh_from_db()
+        self.assertFalse(member.is_pwd)
+
     def test_healthworker_cannot_add_members(self):
         household_id = self._register().json()['household_id']
         self.client.force_authenticate(self.healthworker)
@@ -791,12 +949,13 @@ class HouseholdPaginationAndFilterTests(TestCase):
         self.client.force_authenticate(user or self.secretary)
         return self.client.get(reverse('household-list'), params or {})
 
-    def test_without_a_page_parameter_the_plain_list_is_returned(self):
+    def test_without_a_page_parameter_still_paginates(self):
         response = self._get()
 
         self.assertEqual(response.status_code, 200)
-        self.assertIsInstance(response.json(), list)
-        self.assertEqual(len(response.json()), self.POBLACION_HOUSEHOLDS)
+        body = response.json()
+        self.assertEqual(body['count'], self.POBLACION_HOUSEHOLDS)
+        self.assertEqual(len(body['results']), 50)
 
     def test_a_page_returns_fifty_rows_and_the_total_count(self):
         first = self._get({'page': 1, 'page_size': 50})
@@ -883,4 +1042,165 @@ class HouseholdPaginationAndFilterTests(TestCase):
         self.assertIn('barangay', response.json())
 
 
+class HouseholdHeadOfFamilyTests(TestCase):
+    """The head is chosen from the household's own members.
 
+    The member carrying that name becomes the single "Head of Family", the
+    household contact follows their number, and any previous head label is
+    cleared (a relationship is relative to the head, so it is re-entered).
+    """
+
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='head_sync_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay, status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def _member(self, name, relationship, contact, email):
+        return {
+            'full_name': name,
+            'relationship': relationship,
+            'contact_number': contact,
+            'email': email,
+            'birth_date': '1990-01-01',
+            'sex': 'Female',
+        }
+
+    def _create(self, head_name, members):
+        return self.client.post(reverse('household-list'), {
+            'purok': 'Purok 1',
+            'head_of_family': head_name,
+            'members': members,
+        }, format='json')
+
+    def test_the_chosen_head_is_kept_and_others_keep_their_relationship(self):
+        # The form submits the chosen head as the first member entry, which is
+        # the contract this serializer has always used.
+        response = self._create('Maria Santos', [
+            self._member('Maria Santos', 'Head of Family', '09170000002', 'maria@example.com'),
+            self._member('Ana Cruz', 'Spouse', '09170000001', 'ana@example.com'),
+        ])
+
+        self.assertEqual(response.status_code, 201, response.json())
+        household = Household.objects.get(household_id=response.json()['household_id'])
+        relationships = {
+            member.full_name: member.relationship
+            for member in household.members.filter(is_archived=False)
+        }
+        self.assertEqual(relationships['Maria Santos'], 'Head of Family')
+        self.assertEqual(relationships['Ana Cruz'], 'Spouse')
+        self.assertEqual(household.head_of_family, 'Maria Santos')
+        self.assertEqual(household.contact_number, '09170000002')
+
+    def test_only_one_member_is_labelled_head_of_family(self):
+        response = self._create('Maria Santos', [
+            self._member('Maria Santos', 'Head of Family', '09170000002', 'maria@example.com'),
+            self._member('Ana Cruz', 'Head of Family', '09170000001', 'ana@example.com'),
+        ])
+
+        self.assertEqual(response.status_code, 201, response.json())
+        household = Household.objects.get(household_id=response.json()['household_id'])
+        relationships = {
+            member.full_name: member.relationship
+            for member in household.members.filter(is_archived=False)
+        }
+        self.assertEqual(relationships['Maria Santos'], 'Head of Family')
+        self.assertEqual(relationships['Ana Cruz'], '')
+
+    def test_changing_the_head_moves_the_label_and_the_contact(self):
+        created = self._create('Ana Cruz', [
+            self._member('Ana Cruz', 'Head of Family', '09170000001', 'ana@example.com'),
+            self._member('Maria Santos', 'Sister', '09170000002', 'maria@example.com'),
+        ]).json()
+        household = Household.objects.get(household_id=created['household_id'])
+
+        response = self.client.patch(
+            reverse('household-detail', args=[household.household_id]),
+            {'head_of_family': 'Maria Santos'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        household.refresh_from_db()
+        relationships = {
+            member.full_name: member.relationship
+            for member in household.members.filter(is_archived=False)
+        }
+        self.assertEqual(relationships['Maria Santos'], 'Head of Family')
+        self.assertEqual(relationships['Ana Cruz'], '')
+        self.assertEqual(household.contact_number, '09170000002')
+
+    def test_a_relationship_can_be_cleared_after_the_head_changes(self):
+        created = self._create('Ana Cruz', [
+            self._member('Ana Cruz', 'Head of Family', '09170000001', 'ana@example.com'),
+            self._member('Maria Santos', 'Sister', '09170000002', 'maria@example.com'),
+        ]).json()
+        household = Household.objects.get(household_id=created['household_id'])
+        member = household.members.get(full_name='Maria Santos')
+
+        response = self.client.patch(
+            reverse('household-members-detail', args=[household.household_id, member.member_id]),
+            {'relationship': ''},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        member.refresh_from_db()
+        self.assertEqual(member.relationship, '')
+
+
+
+
+class FakeHouseholdBackfillTests(TestCase):
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='backfill_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay,
+            status=UserStatus.ACTIVE, assigned_purok='Purok 1',
+        )
+        self.real = Household.objects.create(
+            barangay=self.barangay, household_number='HH-REAL-0001',
+            head_of_family='Real Household', contact_number='09170001111',
+            address='Real address', purok='Purok 1', total_members=1,
+            encoded_by=self.secretary,
+        )
+        HouseholdMember.objects.create(
+            household=self.real, full_name='Real Household', email='real@example.com',
+            contact_number='09170001111', age=40, sex='Male', relationship='Head',
+        )
+        self.fake = Household.objects.create(
+            barangay=self.barangay, household_number='FAKE-POB-00001',
+            head_of_family='Fake Household', contact_number='0000000000',
+            address='Fake address', purok='Purok 2', total_members=1,
+            encoded_by=self.secretary,
+        )
+        HouseholdMember.objects.create(
+            household=self.fake, full_name='Fake Household', age=35, sex='Female',
+            relationship='Head',
+        )
+
+    def test_backfill_updates_fake_households_and_leaves_real_records_alone(self):
+        call_command('backfill_fake_household_contacts', verbosity=0)
+
+        self.fake.refresh_from_db()
+        fake_head = self.fake.members.get(relationship='Head')
+        self.real.refresh_from_db()
+        real_head = self.real.members.get(relationship='Head')
+
+        self.assertEqual(self.fake.contact_number, '09170000001')
+        self.assertEqual(fake_head.contact_number, '09170000001')
+        self.assertEqual(fake_head.email, 'fake-pob-00001@example.invalid')
+
+        self.assertEqual(self.real.contact_number, '09170001111')
+        self.assertEqual(real_head.email, 'real@example.com')
+        self.assertEqual(real_head.contact_number, '09170001111')

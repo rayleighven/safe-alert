@@ -1,7 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import * as reportsApi from '@/services/reportsApi'
+import * as coreApi from '@/services/coreApi'
+import AppButton from '@/components/ui/AppButton.vue'
+import ResidentCard from '@/components/resident/ResidentCard.vue'
 
 const authStore = useAuthStore()
 
@@ -26,8 +29,12 @@ const canViewCenterReport = computed(() => {
 })
 
 const isResident = computed(() => authStore.user?.role === 'Resident')
+const isMdrrmo = computed(() => authStore.user?.role === 'MDRRMO Officer')
 
 const householdPriorityFilter = ref('')
+const householdLayout = ref('full')
+const selectedBarangayId = ref('')
+const barangays = ref([])
 const loading = reactive({ household: false, center: false, myHousehold: false })
 const errorMessage = ref('')
 const preview = ref(null)
@@ -44,9 +51,15 @@ async function handlePreview(kind) {
   try {
     let blob
     if (kind === 'household') {
-      blob = await reportsApi.getHouseholdReport(householdPriorityFilter.value || null)
+      blob = await reportsApi.getHouseholdReport({
+        priority: householdPriorityFilter.value || null,
+        layout: householdLayout.value,
+        barangay: selectedBarangayId.value || null,
+      })
     } else if (kind === 'center') {
-      blob = await reportsApi.getEvacuationCenterReport()
+      blob = await reportsApi.getEvacuationCenterReport({
+        barangay: selectedBarangayId.value || null,
+      })
     } else if (kind === 'myHousehold') {
       blob = await reportsApi.getMyHouseholdReport()
     }
@@ -81,6 +94,16 @@ function closePreview() {
 }
 
 onBeforeUnmount(closePreview)
+
+onMounted(async () => {
+  if (!isMdrrmo.value) return
+  try {
+    const response = await coreApi.listBarangays()
+    barangays.value = Array.isArray(response.data) ? response.data : (response.data?.results || [])
+  } catch {
+    barangays.value = []
+  }
+})
 </script>
 
 <template>
@@ -106,6 +129,31 @@ onBeforeUnmount(closePreview)
       {{ errorMessage }}
     </div>
 
+    <!-- MDRRMO Officer: pick which barangay the report is for -->
+    <section v-if="isMdrrmo" class="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Report barangay</h2>
+          <p class="mt-1 text-xs text-slate-600">
+            Print the municipality-wide report or choose one barangay to use its own letterhead and records.
+          </p>
+        </div>
+        <div class="min-w-[16rem]">
+          <label for="report-barangay" class="sr-only">Report barangay</label>
+          <select
+            id="report-barangay"
+            v-model="selectedBarangayId"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+          >
+            <option value="">All Barangays</option>
+            <option v-for="barangay in barangays" :key="barangay.barangay_id" :value="barangay.barangay_id">
+              {{ barangay.name }}
+            </option>
+          </select>
+        </div>
+      </div>
+    </section>
+
     <!-- Reports Grid / Sections -->
     <div class="space-y-4">
       <!-- Household Report Section -->
@@ -119,7 +167,7 @@ onBeforeUnmount(closePreview)
           <div class="min-w-0 flex-1">
             <h2 class="text-base font-bold text-slate-900">Household Readiness Report</h2>
             <p class="mt-1 text-xs sm:text-sm text-slate-500 leading-relaxed">
-              Complete inventory including household number, head of family, recorded purok, family members count, CART priority classification, and priority vulnerability score.
+              Complete inventory including household number, head of family, purok, member count, and prototype CART screening fields. The prototype scores are not validated risk probabilities or evacuation recommendations.
             </p>
 
             <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -134,6 +182,18 @@ onBeforeUnmount(closePreview)
                   <option value="High">High Priority Only</option>
                   <option value="Medium">Medium Priority Only</option>
                   <option value="Low">Low Priority Only</option>
+                </select>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <label for="household-layout" class="text-xs font-bold uppercase tracking-wider text-slate-600">Print layout:</label>
+                <select
+                  id="household-layout"
+                  v-model="householdLayout"
+                  class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
+                >
+                  <option value="full">Full details</option>
+                  <option value="names">Names &amp; puroks only</option>
                 </select>
               </div>
 
@@ -187,32 +247,16 @@ onBeforeUnmount(closePreview)
       </section>
 
       <!-- Resident Household Report -->
-      <section v-if="isResident" class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-card">
-        <div class="flex items-start gap-4">
-          <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
-            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-            </svg>
-          </span>
-          <div class="min-w-0 flex-1">
-            <h2 class="text-base font-bold text-slate-900">My Household Report</h2>
-            <p class="mt-1 text-xs sm:text-sm text-slate-500 leading-relaxed">
-              Summary of your registered household details and family members.
-            </p>
-
-            <div class="mt-4">
-              <button
-                type="button"
-                class="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-blue-300 transition-colors"
-                :disabled="loading.myHousehold"
-                @click="handlePreview('myHousehold')"
-              >
-                <span>{{ loading.myHousehold ? 'Preparing preview…' : 'Preview PDF' }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+      <ResidentCard
+        v-if="isResident"
+        kicker="Your report"
+        title="Household report"
+        description="A printable summary of your registered household details and family members."
+      >
+        <AppButton :disabled="loading.myHousehold" :loading="loading.myHousehold" @click="handlePreview('myHousehold')">
+          {{ loading.myHousehold ? 'Preparing preview…' : 'Preview PDF' }}
+        </AppButton>
+      </ResidentCard>
 
       <p
         v-if="!canViewHouseholdReport && !canViewCenterReport && !isResident"

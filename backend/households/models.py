@@ -49,6 +49,11 @@ class Household(TimeStampedModel, ArchivableModel):
             ),
             models.CheckConstraint(condition=models.Q(total_members__gte=0), name='households_total_members_non_negative'),
         ]
+        indexes = [
+            models.Index(fields=['barangay', 'is_archived', 'household_number'], name='hh_bar_active_num_idx'),
+            models.Index(fields=['barangay', 'is_archived', 'evacuation_priority'], name='hh_bar_active_prio_idx'),
+            models.Index(fields=['barangay', 'is_archived', 'purok'], name='hh_bar_active_purok_idx'),
+        ]
 
     def __str__(self):
         return f"{self.household_number} - {self.head_of_family}"
@@ -71,7 +76,7 @@ class HouseholdMember(TimeStampedModel, ArchivableModel):
     birth_date = models.DateField(null=True, blank=True)
     age = models.IntegerField()
     sex = models.CharField(max_length=10, choices=Sex.choices)
-    relationship = models.CharField(max_length=50)
+    relationship = models.CharField(max_length=50, blank=True, default='')
     occupation = models.CharField(max_length=100, blank=True, null=True)
     # Health/sectoral flags are recorded by the Barangay Healthworker, not by the
     # Secretary who registers the household. Senior citizen and child are seeded
@@ -92,6 +97,9 @@ class HouseholdMember(TimeStampedModel, ArchivableModel):
         constraints = [
             models.CheckConstraint(condition=models.Q(sex__in=Sex.values), name='household_members_sex_valid'),
             models.CheckConstraint(condition=models.Q(age__gte=0), name='household_members_age_non_negative'),
+        ]
+        indexes = [
+            models.Index(fields=['household', 'is_archived'], name='member_hh_active_idx'),
         ]
 
     def __str__(self):
@@ -154,6 +162,9 @@ class VulnerabilityIndicator(models.Model):
             models.CheckConstraint(condition=models.Q(house_material__in=HouseMaterial.values), name='vuln_house_material_valid'),
             models.CheckConstraint(condition=models.Q(roof_material__in=RoofMaterial.values), name='vuln_roof_material_valid'),
             models.CheckConstraint(condition=models.Q(hazard_zone__in=Priority.values), name='vuln_hazard_zone_valid'),
+        ]
+        indexes = [
+            models.Index(fields=['household', 'is_archived', '-assessed_at'], name='vuln_hh_active_time_idx'),
         ]
 
     def _derive_hazard_zone(self):

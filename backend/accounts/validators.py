@@ -2,9 +2,10 @@
 
 A person's first and last name cannot be blank, and cannot contain digits or
 symbols — only letters, with the punctuation real names use (space, hyphen,
-apostrophe, period). Kept in one place so the self-service profile form and the
-Barangay Secretary's account forms all enforce exactly the same rule for every
-role.
+apostrophe, period). Punctuation-only names and repeated or excessive
+separators are rejected so the fields cannot be used for troll names. Kept in
+one place so the self-service profile form and the Barangay Secretary's account
+forms all enforce exactly the same rule for every role.
 """
 
 import re
@@ -16,10 +17,51 @@ from rest_framework import serializers
 NAME_PATTERN = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿÑñ'’.\- ]+$")
 MAX_NAME_LENGTH = 150
 
+# A name must contain letters, use single separators, and cannot be punctuation
+# at the edges. These rules stop troll names such as "....", "John....Paul" or
+# "John  Paul" while still allowing real names like "Ma. Teresa",
+# "O'Brien-Peña" and "J.R. Santos".
+_NAME_LETTER = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿÑñ]")
+_NAME_SEPARATOR_RUN = re.compile(r" {2,}|[.'’\-]{2,}")
+_MAX_PERIODS = 2
+_MAX_HYPHENS = 2
+_MAX_APOSTROPHES = 2
+_MAX_SPACES = 5
+_MAX_PUNCTUATION = 5
+
 _EMPTY = '{label} cannot be empty.'
 _NUMBERS = '{label} cannot contain numbers.'
 _FORMAT = '{label} may only contain letters, spaces, hyphens, apostrophes and periods.'
+_STRUCTURE = (
+    '{label} must contain letters and cannot use repeated or excessive spaces, '
+    'hyphens, apostrophes or periods.'
+)
 _TOO_LONG = '{label} must be {limit} characters or fewer.'
+
+
+def _has_invalid_name_structure(text):
+    if not _NAME_LETTER.search(text):
+        return True
+    if _NAME_SEPARATOR_RUN.search(text):
+        return True
+    if text[0] in "-'’." or text[-1] in "-'’":
+        return True
+    if text.count('.') > _MAX_PERIODS:
+        return True
+    if text.count('-') > _MAX_HYPHENS:
+        return True
+    if text.count("'") + text.count('’') > _MAX_APOSTROPHES:
+        return True
+    if text.count(' ') > _MAX_SPACES:
+        return True
+    if sum(text.count(mark) for mark in ".'’-") > _MAX_PUNCTUATION:
+        return True
+    for token in text.split():
+        if not _NAME_LETTER.search(token):
+            return True
+        if token[0] in "-'’." or token[-1] in "-'’":
+            return True
+    return False
 
 
 def clean_person_name(value, label='Name'):
@@ -35,6 +77,8 @@ def clean_person_name(value, label='Name'):
         raise serializers.ValidationError(_NUMBERS.format(label=label))
     if not NAME_PATTERN.match(text):
         raise serializers.ValidationError(_FORMAT.format(label=label))
+    if _has_invalid_name_structure(text):
+        raise serializers.ValidationError(_STRUCTURE.format(label=label))
     if len(text) > MAX_NAME_LENGTH:
         raise serializers.ValidationError(_TOO_LONG.format(label=label, limit=MAX_NAME_LENGTH))
     return text

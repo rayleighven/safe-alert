@@ -1,22 +1,22 @@
 <template>
-  <aside class="hidden h-full w-72 shrink-0 flex-col bg-[#0b2545] text-slate-200 shadow-xl lg:flex">
+  <aside class="hidden h-full w-[var(--sa-sidebar-w)] shrink-0 flex-col bg-navy-chrome text-ink-inverse lg:flex">
     <!-- Brand Header -->
-    <div class="flex h-[72px] items-center gap-3 border-b border-white/10 px-6">
+    <div class="flex h-[72px] shrink-0 items-center gap-3 border-b border-line-inverse px-5">
       <router-link
         :to="{ name: 'dashboard' }"
-        class="flex min-w-0 items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+        class="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         aria-label="SAFE-ALERT dashboard"
       >
-        <img :src="safeAlertLogo" alt="" class="h-10 w-10 shrink-0 object-contain drop-shadow" />
+        <img :src="safeAlertLogo" alt="" class="h-9 w-9 shrink-0 object-contain" />
         <div class="min-w-0">
-          <p class="text-base font-bold tracking-wide text-white">SAFE-ALERT</p>
-          <p class="text-xs font-medium text-blue-200/80">Baclayon, Bohol</p>
+          <p class="text-[15px] font-bold leading-tight tracking-wide text-white">SAFE-ALERT</p>
+          <p class="mt-0.5 text-xs font-medium text-ink-inverse-faint">Baclayon, Bohol</p>
         </div>
       </router-link>
     </div>
 
     <!-- Navigation List -->
-    <nav class="flex-1 overflow-y-auto px-3 py-5" aria-label="Main sidebar navigation">
+    <nav class="min-h-0 flex-1 overflow-y-auto px-3 py-4" aria-label="Main sidebar navigation">
       <p class="nav-section">Overview</p>
       <router-link :to="{ name: 'dashboard' }" class="nav-link" active-class="nav-link-active">
         <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -86,29 +86,35 @@
           </svg>
           <span>User Accounts</span>
         </router-link>
+        <router-link v-if="isSecretary" to="/audit-logs" class="nav-link" active-class="nav-link-active">
+          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5h9M9 12h9M9 19h9M4 5h.01M4 12h.01M4 19h.01" />
+          </svg>
+          <span>Audit Log</span>
+        </router-link>
       </template>
     </nav>
 
     <!-- Bottom User Profile Footer -->
-    <div class="border-t border-white/10 p-3">
-      <div class="flex items-center justify-between rounded-xl bg-white/5 p-2.5 transition-colors hover:bg-white/10">
+    <div class="shrink-0 border-t border-line-inverse p-3">
+      <div class="flex items-center justify-between gap-2 rounded-md bg-white/5 p-2 transition-colors hover:bg-white/10">
         <router-link
           to="/profile"
-          class="flex min-w-0 flex-1 items-center gap-3 focus:outline-none focus:ring-1 focus:ring-blue-400 rounded-lg p-1"
+          class="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           aria-label="View user profile"
         >
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-blue-600 text-xs font-bold text-white shadow-inner">
-            <img v-if="authStore.user?.avatar" :src="authStore.user.avatar" alt="" class="h-full w-full object-cover" />
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white/10 text-xs font-bold text-white">
+            <MediaImage v-if="authStore.user?.avatar" :src="authStore.user.avatar" alt="" class="h-full w-full object-cover"><template #fallback>{{ userInitials }}</template></MediaImage>
             <span v-else>{{ userInitials }}</span>
           </div>
           <div class="min-w-0 flex-1">
-            <p class="truncate text-xs font-semibold text-white">{{ displayName }}</p>
-            <p class="truncate text-[11px] text-blue-200/70">{{ authStore.user?.role }}</p>
+            <p class="truncate text-sm font-semibold text-white">{{ displayName }}</p>
+            <p class="truncate text-xs text-ink-inverse-faint">{{ authStore.user?.role }}</p>
           </div>
         </router-link>
         <button
           type="button"
-          class="rounded-lg p-2 text-blue-300 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-1 focus:ring-blue-400"
+          class="flex h-11 w-11 items-center justify-center rounded-md text-ink-inverse-muted transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           title="Log out"
           aria-label="Log out of SAFE-ALERT"
           @click="showLogoutConfirm = true"
@@ -126,7 +132,6 @@
       title="Log out of SAFE-ALERT?"
       message="You will need to sign in again to access your account."
       confirm-label="Log out"
-      confirm-class="bg-red-600 hover:bg-red-700"
       title-id="sidebar-logout-confirmation"
       @cancel="showLogoutConfirm = false"
       @confirm="confirmLogout"
@@ -140,6 +145,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
+import MediaImage from '@/components/MediaImage.vue'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -150,7 +156,7 @@ const displayName = computed(() => authStore.user?.first_name || authStore.user?
 const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase() || 'U')
 
 const canViewHouseholds = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident'].includes(role.value))
-const canViewSmsBroadcasts = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'MDRRMO Officer'].includes(role.value))
+const canViewSmsBroadcasts = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'MDRRMO Officer'].includes(role.value))
 const canViewReports = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident'].includes(role.value))
 const isSecretary = computed(() => role.value === 'Barangay Secretary')
 
@@ -163,14 +169,19 @@ async function confirmLogout() {
 
 <style scoped>
 .nav-link {
-  @apply mb-1 flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 transition-all duration-150 hover:bg-white/10 hover:text-white;
+  @apply relative mb-0.5 flex min-h-tap items-center gap-3 rounded-md px-3 text-[15px] font-medium text-ink-inverse-muted transition-colors duration-150 hover:bg-white/5 hover:text-white;
 }
 
 .nav-link-active {
-  @apply bg-blue-600 font-semibold text-white shadow-md shadow-blue-950/30;
+  @apply bg-white/10 font-semibold text-white;
+}
+
+.nav-link-active::before {
+  content: '';
+  @apply absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-ochre;
 }
 
 .nav-section {
-  @apply mb-2 mt-5 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-300/60;
+  @apply mb-1.5 mt-5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-inverse-faint first:mt-0;
 }
 </style>

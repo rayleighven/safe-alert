@@ -1,20 +1,111 @@
 from io import BytesIO
+from pathlib import Path
+from xml.sax.saxutils import escape
 
+from django.utils import timezone
+from PIL import Image as PILImage
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import (
+    HRFlowable,
+    Image as RLImage,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
     Table,
     TableStyle,
 )
-from django.utils import timezone
+
+ASSETS_DIR = Path(__file__).resolve().parent / 'assets'
+
+# The two barangay seals and the municipal seal live beside this module so a
+# deployed backend does not depend on files at the repository root.
+BARANGAY_LOGOS = {
+    'Cambanac': ASSETS_DIR / 'cambanac_logo.png',
+    'Poblacion': ASSETS_DIR / 'poblacion_logo.png',
+}
+MDRRMO_LOGO = ASSETS_DIR / 'mdrrmo_logo.png'
+BACLAYON_LOGO = ASSETS_DIR / 'baclayon_logo.png'
 
 
-def build_pdf_report(title, subtitle, headers, rows, generated_by):
+def _logo_flowable(path, max_width=1.0 * inch, max_height=0.9 * inch):
+    """Scale a seal proportionally; return None when the asset is unavailable."""
+    if not path or not Path(path).exists():
+        return None
+    with PILImage.open(path) as image:
+        width, height = image.size
+    if not width or not height:
+        return None
+    scale = min(max_width / width, max_height / height)
+    return RLImage(str(path), width=width * scale, height=height * scale)
+
+
+def _official_header(barangay=None, is_mdrrmo=False):
+    """Build the Republic/Province/Municipality/Barangay header.
+
+    A barangay report carries that barangay's seal on the left and the
+    Municipality of Baclayon seal on the right. MDRRMO reports use the MDRRMO
+    seal and omit the barangay line.
+    """
+    styles = getSampleStyleSheet()
+    header_style = ParagraphStyle(
+        'ReportOfficialHeader',
+        parent=styles['Normal'],
+        alignment=TA_CENTER,
+        fontName='Helvetica-Bold',
+        fontSize=10.5,
+        leading=14,
+        textColor=colors.HexColor('#123b5a'),
+    )
+
+    lines = [
+        'Republic of the Philippines',
+        'Province of Bohol',
+        'Municipality of Baclayon',
+    ]
+    if not is_mdrrmo and barangay is not None:
+        lines.append(f'Barangay {barangay.name}')
+
+    left_logo = MDRRMO_LOGO if is_mdrrmo else BARANGAY_LOGOS.get(getattr(barangay, 'name', None))
+    left = _logo_flowable(left_logo)
+    right = _logo_flowable(BACLAYON_LOGO)
+
+    content_width = letter[0] - 1.0 * inch  # left/right margins are 0.5in each
+    logo_column = 1.05 * inch
+    text_column = content_width - (2 * logo_column)
+
+    header = Table(
+        [[
+            left or '',
+            Paragraph('<br/>'.join(escape(line) for line in lines), header_style),
+            right or '',
+        ]],
+        colWidths=[logo_column, text_column, logo_column],
+    )
+    header.setStyle(TableStyle([
+        ('ALIGN', (0, 0), (0, 0), 'LEFT'),
+        ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+        ('ALIGN', (2, 0), (2, 0), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('TOPPADDING', (0, 0), (-1, -1), 0),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+    ]))
+    return [
+        header,
+        HRFlowable(
+            width='100%', thickness=1, color=colors.HexColor('#123b5a'),
+            spaceBefore=6, spaceAfter=10,
+        ),
+    ]
+
+
+def build_pdf_report(title, subtitle, headers, rows, generated_by, note=None,
+                     barangay=None, is_mdrrmo=False):
     """
     Builds a simple tabular PDF report and returns it as an in-memory
     BytesIO buffer, ready to hand to FileResponse. Nothing is written to disk.
@@ -24,25 +115,32 @@ def build_pdf_report(title, subtitle, headers, rows, generated_by):
     headers: list of column header strings
     rows: list of row lists (values already stringified/display-ready)
     generated_by: name of the user who requested the report
+    note: optional explanatory line printed under the table
+    barangay: the user's Barangay (used for the left seal and address block)
+    is_mdrrmo: use the MDRRMO seal and omit the barangay line
     """
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
         pagesize=letter,
-        topMargin=0.75 * inch,
+        topMargin=0.5 * inch,
         bottomMargin=0.75 * inch,
         leftMargin=0.5 * inch,
         rightMargin=0.5 * inch,
     )
     styles = getSampleStyleSheet()
-    elements = []
+    elements = _official_header(barangay=barangay, is_mdrrmo=is_mdrrmo)
 
-    elements.append(Paragraph(title, styles['Title']))
-    elements.append(Paragraph(subtitle, styles['Heading3']))
+    elements.append(Paragraph(escape(title), styles['Title']))
+    if subtitle:
+        elements.append(Paragraph(escape(subtitle), styles['Heading3']))
 
-    generated_at = timezone.now().strftime('%B %d, %Y %I:%M %p')
+    generated_at = timezone.localtime(timezone.now()).strftime('%B %d, %Y %I:%M %p')
     elements.append(
-        Paragraph(f'Generated by {generated_by} on {generated_at}', styles['Normal'])
+        Paragraph(
+            f'Generated by {escape(generated_by)} on {generated_at}',
+            styles['Normal'],
+        )
     )
     elements.append(Spacer(1, 0.25 * inch))
 
@@ -66,6 +164,10 @@ def build_pdf_report(title, subtitle, headers, rows, generated_by):
             ])
         )
         elements.append(table)
+
+    if note:
+        elements.append(Spacer(1, 0.2 * inch))
+        elements.append(Paragraph(escape(note), styles['Italic']))
 
     doc.build(elements)
     buffer.seek(0)

@@ -37,8 +37,8 @@ export function archiveCenter(centerId) {
   return api.delete(`/evacuation-centers/${centerId}/`)
 }
 
-export function listDisasters() {
-  return api.get('/disasters/')
+export function listDisasters(params) {
+  return params ? api.get('/disasters/', { params }) : api.get('/disasters/')
 }
 
 export function createDisaster(data) {
@@ -49,8 +49,8 @@ export function updateDisaster(disasterId, data) {
   return api.patch(`/disasters/${disasterId}/`, data)
 }
 
-export function listEvacuationRecords() {
-  return api.get('/evacuation-records/')
+export function listEvacuationRecords(params) {
+  return params ? api.get('/evacuation-records/', { params }) : api.get('/evacuation-records/')
 }
 
 export function createEvacuationRecord(data) {

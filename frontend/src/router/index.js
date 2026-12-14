@@ -1,76 +1,49 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-import LoginView from '@/views/auth/LoginView.vue'
-import LandingView from '@/views/auth/LandingView.vue'
-import AccessSelectionView from '@/views/auth/AccessSelectionView.vue'
-import ProfileView from '@/views/auth/ProfileView.vue'
-import AccountsView from '@/views/auth/AccountsView.vue'
-import ForcePasswordChangeView from '@/views/auth/ForcePasswordChangeView.vue'
-import DashboardView from '@/views/DashboardView.vue'
-
-import HouseholdListView from '@/views/households/HouseholdListView.vue'
-import HouseholdFormView from '@/views/households/HouseholdFormView.vue'
-import HouseholdDetailView from '@/views/households/HouseholdDetailView.vue'
-
-import EvacuationCenterListView from '@/views/evacuation-centers/EvacuationCenterListView.vue'
-import EvacuationCenterFormView from '@/views/evacuation-centers/EvacuationCenterFormView.vue'
-import EvacuationCenterDetailView from '@/views/evacuation-centers/EvacuationCenterDetailView.vue'
-
-import AnnouncementListView from '@/views/announcements/AnnouncementListView.vue'
-import AnnouncementFormView from '@/views/announcements/AnnouncementFormView.vue'
-import SmsNotificationListView from '@/views/announcements/SmsNotificationListView.vue'
-
-import HazardMapListView from '@/views/maps/HazardMapListView.vue'
-import HazardMapFormView from '@/views/maps/HazardMapFormView.vue'
-
-import ReportsView from '@/views/reports/ReportsView.vue'
-import ArchiveDashboardView from '@/views/ArchiveDashboardView.vue'
-import NotFoundView from '@/views/NotFoundView.vue'
-
 const routes = [
-  { path: '/', name: 'landing', component: LandingView, meta: { requiresAuth: false } },
-  { path: '/sign-in', name: 'access-select', component: AccessSelectionView, meta: { requiresAuth: false } },
+  { path: '/', name: 'landing', component: () => import('@/views/auth/LandingView.vue'), meta: { requiresAuth: false } },
+  { path: '/sign-in', name: 'access-select', component: () => import('@/views/auth/AccessSelectionView.vue'), meta: { requiresAuth: false } },
   {
     path: '/login',
     name: 'login',
-    component: LoginView,
+    component: () => import('@/views/auth/LoginView.vue'),
     meta: { requiresAuth: false },
   },
   {
     path: '/change-password',
     name: 'force-password-change',
-    component: ForcePasswordChangeView,
+    component: () => import('@/views/auth/ForcePasswordChangeView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/dashboard',
     name: 'dashboard',
-    component: DashboardView,
+    component: () => import('@/views/DashboardView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/profile',
     name: 'profile',
-    component: ProfileView,
+    component: () => import('@/views/auth/ProfileView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/accounts',
     name: 'accounts',
-    component: AccountsView,
+    component: () => import('@/views/auth/AccountsView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/households',
     name: 'households',
-    component: HouseholdListView,
+    component: () => import('@/views/households/HouseholdListView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/households/new',
     name: 'household-new',
-    component: HouseholdFormView,
+    component: () => import('@/views/households/HouseholdFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
@@ -83,79 +56,79 @@ const routes = [
   {
     path: '/households/:id/edit',
     name: 'household-edit',
-    component: HouseholdFormView,
+    component: () => import('@/views/households/HouseholdFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/households/:id',
     name: 'household-detail',
-    component: HouseholdDetailView,
+    component: () => import('@/views/households/HouseholdDetailView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/evacuation-centers',
     name: 'evacuation-centers',
-    component: EvacuationCenterListView,
+    component: () => import('@/views/evacuation-centers/EvacuationCenterListView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/evacuation-centers/new',
     name: 'evacuation-center-new',
-    component: EvacuationCenterFormView,
+    component: () => import('@/views/evacuation-centers/EvacuationCenterFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/evacuation-centers/:id/edit',
     name: 'evacuation-center-edit',
-    component: EvacuationCenterFormView,
+    component: () => import('@/views/evacuation-centers/EvacuationCenterFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/evacuation-centers/:id',
     name: 'evacuation-center-detail',
-    component: EvacuationCenterDetailView,
+    component: () => import('@/views/evacuation-centers/EvacuationCenterDetailView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/announcements',
     name: 'announcements',
-    component: AnnouncementListView,
+    component: () => import('@/views/announcements/AnnouncementListView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/announcements/new',
     name: 'announcement-new',
-    component: AnnouncementFormView,
+    component: () => import('@/views/announcements/AnnouncementFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/announcements/:id/edit',
     name: 'announcement-edit',
-    component: AnnouncementFormView,
+    component: () => import('@/views/announcements/AnnouncementFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/sms-notifications',
     name: 'sms-notifications',
-    component: SmsNotificationListView,
+    component: () => import('@/views/announcements/SmsNotificationListView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/hazard-maps',
     name: 'hazard-maps',
-    component: HazardMapListView,
+    component: () => import('@/views/maps/HazardMapListView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/hazard-maps/new',
     name: 'hazard-map-new',
-    component: HazardMapFormView,
+    component: () => import('@/views/maps/HazardMapFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/hazard-maps/:id/edit',
     name: 'hazard-map-edit',
-    component: HazardMapFormView,
+    component: () => import('@/views/maps/HazardMapFormView.vue'),
     meta: { requiresAuth: true },
   },
   {
@@ -183,16 +156,23 @@ const routes = [
   {
     path: '/reports',
     name: 'reports',
-    component: ReportsView,
+    component: () => import('@/views/reports/ReportsView.vue'),
     meta: { requiresAuth: true },
   },
   {
     path: '/archives',
     name: 'archives',
-    component: ArchiveDashboardView,
+    component: () => import('@/views/ArchiveDashboardView.vue'),
     meta: { requiresAuth: true },
   },
-  { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView, meta: { requiresAuth: false, title: 'Page not found', description: 'The requested SAFE-ALERT page could not be found.' } },
+  {
+    path: '/audit-logs',
+    name: 'audit-logs',
+    // Secretary-only: the API also refuses every other role.
+    component: () => import('@/views/auth/AuditLogView.vue'),
+    meta: { requiresAuth: true },
+  },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { requiresAuth: false, title: 'Page not found', description: 'The requested SAFE-ALERT page could not be found.' } },
 ]
 
 const pageMeta = {

@@ -15,8 +15,10 @@ normalise them without knowing anything about XML.
 
 import csv
 import io
+import posixpath
 import re
 import zipfile
+import zlib
 from datetime import datetime, time, timedelta
 from xml.etree import ElementTree
 
@@ -30,9 +32,21 @@ _BUILTIN_DATE_FORMATS = frozenset({14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 4
 # keeps time-only formats such as "h:mm" from being mistaken for dates.
 _DATE_TOKEN = re.compile(r'[dy]', re.IGNORECASE)
 _QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
-_CELL_REFERENCE = re.compile(r'^([A-Z]+)(\d+)$')
+_CELL_REFERENCE = re.compile(r'^([A-Z]{1,4})(\d{1,7})$')
 
-MAX_ROWS_PER_SHEET = 20000
+MAX_COMPRESSED_BYTES = 10 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 200
+MAX_ENTRY_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
+MAX_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_COMPRESSION_RATIO = 100
+RATIO_CHECK_THRESHOLD_BYTES = 64 * 1024
+MAX_SHEETS = 50
+MAX_SHARED_STRINGS = 200_000
+MAX_ROWS_PER_SHEET = 20_000
+MAX_COLUMNS = 512
+MAX_CELLS_PER_SHEET = 300_000
+MAX_TOTAL_CELLS = 500_000
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 class SpreadsheetError(ValueError):
@@ -63,6 +77,7 @@ def read_spreadsheet(upload):
     ``read``/``seek`` works). Raises :class:`SpreadsheetError` when the file
     cannot be read, so the caller can turn it into a clean 400 response.
     """
+    _validate_upload_size(upload)
     filename = (getattr(upload, 'name', '') or '').lower()
     if filename.endswith('.csv'):
         return [_read_csv(upload)]
@@ -76,6 +91,22 @@ def read_spreadsheet(upload):
     return _read_xlsx(upload)
 
 
+def _validate_upload_size(upload):
+    declared_size = getattr(upload, 'size', None)
+    if isinstance(declared_size, int) and declared_size > MAX_COMPRESSED_BYTES:
+        raise SpreadsheetError(
+            f'The workbook is larger than {MAX_COMPRESSED_BYTES // (1024 * 1024)} MB.'
+        )
+    if hasattr(upload, 'seek') and hasattr(upload, 'tell'):
+        upload.seek(0, io.SEEK_END)
+        actual_size = upload.tell()
+        upload.seek(0)
+        if actual_size > MAX_COMPRESSED_BYTES:
+            raise SpreadsheetError(
+                f'The workbook is larger than {MAX_COMPRESSED_BYTES // (1024 * 1024)} MB.'
+            )
+
+
 # ---------------------------------------------------------------- xlsx reader
 
 
@@ -84,30 +115,43 @@ def _read_xlsx(upload):
         upload.seek(0)
     try:
         archive = zipfile.ZipFile(upload)
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError):
         raise SpreadsheetError('That file is not a valid .xlsx workbook. Save it again from Excel and retry.')
 
     with archive:
+        _validate_archive_headers(archive)
+        state = {'total_uncompressed': 0, 'total_cells': 0}
+
         try:
-            workbook = ElementTree.fromstring(archive.read('xl/workbook.xml'))
+            workbook_bytes = _read_zip_member(archive, 'xl/workbook.xml', state)
         except KeyError:
             raise SpreadsheetError('The workbook is missing its workbook.xml part. Save it again from Excel.')
 
-        shared_strings = _read_shared_strings(archive)
-        date_styles, uses_1904_dates = _read_styles(archive, workbook)
-        targets = _read_relationships(archive)
+        workbook = _parse_xml_tree(workbook_bytes)
+        shared_strings = _read_shared_strings(archive, state)
+        date_styles, uses_1904_dates = _read_styles(archive, workbook, state)
+        targets = _read_relationships(archive, state)
 
         sheets = []
-        for sheet in workbook.iter(f'{MAIN}sheet'):
+        sheet_elements = list(workbook.iter(f'{MAIN}sheet'))
+        if len(sheet_elements) > MAX_SHEETS:
+            raise SpreadsheetError(f'The workbook exceeds the maximum of {MAX_SHEETS} worksheets.')
+
+        for sheet in sheet_elements:
             name = sheet.get('name') or f'Sheet {len(sheets) + 1}'
             target = targets.get(sheet.get(f'{REL}id'))
             if not target:
                 continue
+            member_path = _worksheet_path(target)
+            if not member_path:
+                continue
             try:
-                payload = archive.read(_worksheet_path(target))
+                payload = _read_zip_member(archive, member_path, state)
             except KeyError:
                 continue
-            rows, row_numbers = _read_rows(payload, shared_strings, date_styles, uses_1904_dates)
+            rows, row_numbers = _read_rows(
+                payload, shared_strings, date_styles, uses_1904_dates, state,
+            )
             if _has_content(rows):
                 sheets.append(Sheet(name, rows, row_numbers))
 
@@ -116,21 +160,101 @@ def _read_xlsx(upload):
     return sheets
 
 
+def _validate_archive_headers(archive):
+    infos = archive.infolist()
+    if len(infos) > MAX_ARCHIVE_ENTRIES:
+        raise SpreadsheetError(
+            f'The workbook archive contains more than {MAX_ARCHIVE_ENTRIES} entries.'
+        )
+
+    declared_total = 0
+    for info in infos:
+        if info.flag_bits & 0x1:
+            raise SpreadsheetError('Password-protected or encrypted workbooks are not supported.')
+        if info.file_size < 0 or info.compress_size < 0:
+            raise SpreadsheetError('The workbook archive contains invalid entry sizes.')
+        if info.file_size > MAX_ENTRY_UNCOMPRESSED_BYTES:
+            raise SpreadsheetError(
+                'An internal workbook file exceeds the allowed uncompressed size limit.'
+            )
+        if info.file_size > 0 and info.compress_size == 0:
+            raise SpreadsheetError('The workbook archive has an invalid compression ratio.')
+        if info.file_size > RATIO_CHECK_THRESHOLD_BYTES and info.compress_size > 0:
+            if (info.file_size / info.compress_size) > MAX_COMPRESSION_RATIO:
+                raise SpreadsheetError(
+                    'The workbook archive exceeds the safe compression ratio limit.'
+                )
+        declared_total += info.file_size
+        if declared_total > MAX_TOTAL_UNCOMPRESSED_BYTES:
+            raise SpreadsheetError(
+                'The workbook expands beyond the maximum allowed uncompressed size.'
+            )
+
+
+def _read_zip_member(archive, name, state):
+    info = archive.getinfo(name)
+    chunks = []
+    entry_bytes = 0
+    try:
+        with archive.open(info, 'r') as member:
+            while True:
+                chunk = member.read(_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                entry_bytes += len(chunk)
+                state['total_uncompressed'] += len(chunk)
+                if entry_bytes > MAX_ENTRY_UNCOMPRESSED_BYTES:
+                    raise SpreadsheetError(
+                        'An internal workbook file exceeds the allowed uncompressed size limit.'
+                    )
+                if state['total_uncompressed'] > MAX_TOTAL_UNCOMPRESSED_BYTES:
+                    raise SpreadsheetError(
+                        'The workbook expands beyond the maximum allowed uncompressed size.'
+                    )
+                if entry_bytes > RATIO_CHECK_THRESHOLD_BYTES:
+                    if info.compress_size <= 0 or (entry_bytes / info.compress_size) > MAX_COMPRESSION_RATIO:
+                        raise SpreadsheetError(
+                            'The workbook archive exceeds the safe compression ratio limit.'
+                        )
+                chunks.append(chunk)
+    except SpreadsheetError:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, zlib.error, EOFError, OSError):
+        raise SpreadsheetError('The workbook archive is corrupted or unreadable.')
+
+    payload = b''.join(chunks)
+    if b'<!DOCTYPE' in payload[:4096] or b'<!ENTITY' in payload[:4096]:
+        raise SpreadsheetError('The workbook contains unsupported XML declarations.')
+    return payload
+
+
+def _parse_xml_tree(payload):
+    try:
+        return ElementTree.fromstring(payload)
+    except ElementTree.ParseError:
+        raise SpreadsheetError('The workbook contains malformed XML and could not be read.')
+
+
 def _worksheet_path(target):
-    target = target.replace('\\', '/')
+    target = (target or '').replace('\\', '/')
     if target.startswith('/'):
-        return target.lstrip('/')
-    if target.startswith('xl/'):
-        return target
-    return f'xl/{target}'
+        normalized = posixpath.normpath(target.lstrip('/'))
+    elif target.startswith('xl/'):
+        normalized = posixpath.normpath(target)
+    else:
+        normalized = posixpath.normpath(f'xl/{target}')
+    if normalized.startswith('..') or normalized == '.':
+        return None
+    return normalized
 
 
-def _read_relationships(archive):
+def _read_relationships(archive, state):
     """Map relationship ids (sheet r:id) to the worksheet part they point at."""
     try:
-        root = ElementTree.fromstring(archive.read('xl/_rels/workbook.xml.rels'))
+        payload = _read_zip_member(archive, 'xl/_rels/workbook.xml.rels', state)
     except KeyError:
         return {}
+    root = _parse_xml_tree(payload)
     return {
         relationship.get('Id'): relationship.get('Target')
         for relationship in root.iter(f'{PKG}Relationship')
@@ -138,15 +262,28 @@ def _read_relationships(archive):
     }
 
 
-def _read_shared_strings(archive):
+def _read_shared_strings(archive, state):
     try:
-        root = ElementTree.fromstring(archive.read('xl/sharedStrings.xml'))
+        payload = _read_zip_member(archive, 'xl/sharedStrings.xml', state)
     except KeyError:
         return []
-    return [_text_of(item) for item in root.iter(f'{MAIN}si')]
+    strings = []
+    si_tag = f'{MAIN}si'
+    try:
+        for _event, elem in ElementTree.iterparse(io.BytesIO(payload), events=('end',)):
+            if elem.tag == si_tag:
+                if len(strings) >= MAX_SHARED_STRINGS:
+                    raise SpreadsheetError(
+                        f'The workbook exceeds the maximum of {MAX_SHARED_STRINGS:,} shared text entries.'
+                    )
+                strings.append(_text_of(elem))
+                elem.clear()
+    except ElementTree.ParseError:
+        raise SpreadsheetError('The workbook contains malformed XML and could not be read.')
+    return strings
 
 
-def _read_styles(archive, workbook):
+def _read_styles(archive, workbook, state):
     """Return (indexes of date-formatted cell styles, whether 1904 dates are used)."""
     uses_1904_dates = False
     properties = workbook.find(f'{MAIN}workbookPr')
@@ -154,15 +291,19 @@ def _read_styles(archive, workbook):
         uses_1904_dates = True
 
     try:
-        root = ElementTree.fromstring(archive.read('xl/styles.xml'))
+        payload = _read_zip_member(archive, 'xl/styles.xml', state)
     except KeyError:
         return set(), uses_1904_dates
 
-    custom_formats = {
-        int(number_format.get('numFmtId')): number_format.get('formatCode') or ''
-        for number_format in root.iter(f'{MAIN}numFmt')
-        if number_format.get('numFmtId')
-    }
+    root = _parse_xml_tree(payload)
+    custom_formats = {}
+    for number_format in root.iter(f'{MAIN}numFmt'):
+        fmt_id = number_format.get('numFmtId')
+        if fmt_id:
+            try:
+                custom_formats[int(fmt_id)] = number_format.get('formatCode') or ''
+            except ValueError:
+                continue
 
     date_styles = set()
     cell_formats = root.find(f'{MAIN}cellXfs')
@@ -184,30 +325,68 @@ def _is_date_format(format_code):
     return bool(_DATE_TOKEN.search(cleaned))
 
 
-def _read_rows(payload, shared_strings, date_styles, uses_1904_dates):
-    root = ElementTree.fromstring(payload)
+def _read_rows(payload, shared_strings, date_styles, uses_1904_dates, state):
     rows = []
     row_numbers = []
-    for row in root.iter(f'{MAIN}row'):
-        try:
-            row_number = int(row.get('r') or 0)
-        except ValueError:
-            row_number = 0
-        if not row_number:
-            row_number = (row_numbers[-1] + 1) if row_numbers else 1
+    sheet_cells = 0
+    row_tag = f'{MAIN}row'
+    cell_tag = f'{MAIN}c'
 
-        values = []
-        for cell in row.findall(f'{MAIN}c'):
-            reference = cell.get('r') or ''
-            match = _CELL_REFERENCE.match(reference)
-            column = _column_index(match.group(1)) if match else len(values)
-            while len(values) < column:
-                values.append(None)
-            values.append(_cell_value(cell, shared_strings, date_styles, uses_1904_dates))
-        if len(rows) >= MAX_ROWS_PER_SHEET:
-            break
-        rows.append(_trim(values))
-        row_numbers.append(row_number)
+    try:
+        for _event, elem in ElementTree.iterparse(io.BytesIO(payload), events=('end',)):
+            if elem.tag != row_tag:
+                continue
+
+            if len(rows) >= MAX_ROWS_PER_SHEET:
+                raise SpreadsheetError(
+                    f'A worksheet exceeds the maximum of {MAX_ROWS_PER_SHEET:,} rows. '
+                    'Split the workbook into smaller files and retry.'
+                )
+
+            try:
+                row_number = int(elem.get('r') or 0)
+            except ValueError:
+                row_number = 0
+            if not row_number:
+                row_number = (row_numbers[-1] + 1) if row_numbers else 1
+
+            values = []
+            for cell in elem.findall(cell_tag):
+                sheet_cells += 1
+                state['total_cells'] += 1
+                if sheet_cells > MAX_CELLS_PER_SHEET:
+                    raise SpreadsheetError(
+                        f'A worksheet exceeds the maximum of {MAX_CELLS_PER_SHEET:,} cells.'
+                    )
+                if state['total_cells'] > MAX_TOTAL_CELLS:
+                    raise SpreadsheetError(
+                        f'The workbook exceeds the maximum of {MAX_TOTAL_CELLS:,} total cells.'
+                    )
+
+                reference = cell.get('r') or ''
+                if reference:
+                    match = _CELL_REFERENCE.match(reference)
+                    if not match:
+                        raise SpreadsheetError(f'The worksheet contains an invalid cell reference ({reference[:20]}).')
+                    column = _column_index(match.group(1))
+                else:
+                    column = len(values)
+
+                if column >= MAX_COLUMNS:
+                    raise SpreadsheetError(
+                        f'The worksheet exceeds the maximum of {MAX_COLUMNS} columns (cell {reference or column + 1}).'
+                    )
+
+                while len(values) < column:
+                    values.append(None)
+                values.append(_cell_value(cell, shared_strings, date_styles, uses_1904_dates))
+
+            rows.append(_trim(values))
+            row_numbers.append(row_number)
+            elem.clear()
+    except ElementTree.ParseError:
+        raise SpreadsheetError('The workbook contains malformed XML and could not be read.')
+
     return rows, row_numbers
 
 
@@ -285,7 +464,11 @@ def _has_content(rows):
 def _read_csv(upload):
     if hasattr(upload, 'seek'):
         upload.seek(0)
-    payload = upload.read()
+    payload = upload.read(MAX_COMPRESSED_BYTES + 1)
+    if len(payload) > MAX_COMPRESSED_BYTES:
+        raise SpreadsheetError(
+            f'The CSV file is larger than {MAX_COMPRESSED_BYTES // (1024 * 1024)} MB.'
+        )
     if isinstance(payload, bytes):
         text = None
         for encoding in ('utf-8-sig', 'utf-16', 'latin-1'):
@@ -300,10 +483,26 @@ def _read_csv(upload):
         text = payload
 
     rows = []
-    for index, row in enumerate(csv.reader(io.StringIO(text))):
-        if index >= MAX_ROWS_PER_SHEET:
-            break
-        rows.append(_trim([_csv_cell(value) for value in row]))
+    total_cells = 0
+    try:
+        for index, row in enumerate(csv.reader(io.StringIO(text))):
+            if index >= MAX_ROWS_PER_SHEET:
+                raise SpreadsheetError(
+                    f'The CSV file exceeds the maximum of {MAX_ROWS_PER_SHEET:,} rows.'
+                )
+            if len(row) > MAX_COLUMNS:
+                raise SpreadsheetError(
+                    f'The CSV file exceeds the maximum of {MAX_COLUMNS} columns.'
+                )
+            total_cells += len(row)
+            if total_cells > MAX_CELLS_PER_SHEET:
+                raise SpreadsheetError(
+                    f'The CSV file exceeds the maximum of {MAX_CELLS_PER_SHEET:,} cells.'
+                )
+            rows.append(_trim([_csv_cell(value) for value in row]))
+    except csv.Error:
+        raise SpreadsheetError('The CSV file is malformed and could not be read.')
+
     if not _has_content(rows):
         raise SpreadsheetError('The CSV file contains no readable rows.')
     return Sheet('CSV', rows, [index + 1 for index in range(len(rows))])

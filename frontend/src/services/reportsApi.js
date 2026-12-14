@@ -11,8 +11,11 @@ export function downloadReportBlob(blob, filename) {
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
 }
 
-export async function getHouseholdReport(priority = null) {
-  const params = priority ? { priority } : {}
+export async function getHouseholdReport({ priority = null, layout = 'full', barangay = null } = {}) {
+  const params = {}
+  if (priority) params.priority = priority
+  if (layout && layout !== 'full') params.layout = layout
+  if (barangay) params.barangay = barangay
   const response = await api.get('/reports/households/', {
     params,
     responseType: 'blob',
@@ -20,8 +23,11 @@ export async function getHouseholdReport(priority = null) {
   return response.data
 }
 
-export async function getEvacuationCenterReport() {
+export async function getEvacuationCenterReport({ barangay = null } = {}) {
+  const params = {}
+  if (barangay) params.barangay = barangay
   const response = await api.get('/reports/evacuation-centers/', {
+    params,
     responseType: 'blob',
   })
   return response.data

@@ -133,7 +133,9 @@ class HazardMapBarangayScopingTests(TestCase):
         self.client.force_authenticate(user)
         response = self.client.get(reverse('hazard-map-list'), params or {})
         rows = response.json()
-        return response, [row['map_title'] for row in rows] if isinstance(rows, list) else []
+        if isinstance(rows, dict):
+            rows = rows.get('results', [])
+        return response, [row['map_title'] for row in rows]
 
     def test_mdrrmo_can_scope_maps_to_one_barangay(self):
         response, titles = self._titles(self.mdrrmo, {'barangay': str(self.cambanac.barangay_id)})

@@ -9,7 +9,11 @@ from households.models import Household
 
 class Announcement(TimeStampedModel, ArchivableModel):
     announcement_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    barangay = models.ForeignKey(Barangay, on_delete=models.PROTECT, related_name='announcements')
+    barangay = models.ForeignKey(
+        Barangay, on_delete=models.PROTECT, related_name='announcements',
+        blank=True, null=True,
+        help_text='Null means the announcement applies to all barangays.',
+    )
     title = models.CharField(max_length=255)
     body = models.TextField()
     is_public = models.BooleanField(default=True)
@@ -25,6 +29,10 @@ class Announcement(TimeStampedModel, ArchivableModel):
 
     class Meta:
         db_table = 'announcements'
+        indexes = [
+            models.Index(fields=['barangay', 'is_archived', '-created_at'], name='ann_bar_active_created_idx'),
+            models.Index(fields=['barangay', 'is_public', 'published_at', 'expires_at'], name='ann_bar_public_window_idx'),
+        ]
 
     def __str__(self):
         return self.title
@@ -78,6 +86,9 @@ class SMSNotification(TimeStampedModel, ArchivableModel):
             models.CheckConstraint(condition=models.Q(recipient_type__in=RecipientType.values), name='sms_notif_recipient_type_valid'),
             models.CheckConstraint(condition=models.Q(status__in=SMSStatus.values), name='sms_notif_status_valid'),
         ]
+        indexes = [
+            models.Index(fields=['barangay', '-created_at'], name='sms_bar_created_idx'),
+        ]
 
     def __str__(self):
         return f"{self.subject} ({self.status})"
@@ -98,6 +109,9 @@ class SMSLog(models.Model):
         db_table = 'sms_logs'
         constraints = [
             models.CheckConstraint(condition=models.Q(delivery_status__in=DeliveryStatus.values), name='sms_logs_delivery_status_valid'),
+        ]
+        indexes = [
+            models.Index(fields=['sms', 'delivery_status'], name='smslog_sms_status_idx'),
         ]
 
     def __str__(self):

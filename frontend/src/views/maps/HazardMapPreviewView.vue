@@ -43,8 +43,12 @@
 
     <template v-else-if="map">
       <!-- The map fills its own page: zoom, drag to pan, or open it full screen -->
-      <section ref="previewSection" class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
-        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
+      <section
+        ref="previewSection"
+        class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card"
+        :class="isFullscreen ? 'flex h-screen w-screen flex-col rounded-none border-0 bg-slate-950' : ''"
+      >
+        <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
           <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Map preview</p>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -95,13 +99,19 @@
           </div>
         </header>
 
-        <div class="relative flex flex-col items-center bg-slate-900/95 p-4">
+        <div
+          class="relative flex flex-col items-center bg-slate-900/95 p-4"
+          :class="isFullscreen ? 'min-h-0 flex-1' : ''"
+        >
           <!-- Drag to pan, scroll/pinch to zoom, double-click to toggle -->
           <div
             v-if="map.map_image"
             ref="previewViewport"
-            class="relative flex h-[70vh] w-full select-none items-center justify-center overflow-hidden"
-            :class="isDragging ? 'cursor-grabbing' : 'cursor-grab'"
+            class="relative flex w-full select-none items-center justify-center overflow-hidden"
+            :class="[
+              isDragging ? 'cursor-grabbing' : 'cursor-grab',
+              isFullscreen ? 'h-full min-h-0 flex-1' : 'h-[70vh]',
+            ]"
             @wheel.prevent="onWheel"
             @pointerdown="startPan"
             @pointermove="movePan"
@@ -109,7 +119,7 @@
             @pointercancel="endPan"
             @dblclick="toggleZoom"
           >
-            <img
+            <MediaImage
               :src="map.map_image"
               :alt="`${map.map_title} high resolution map preview`"
               class="h-full w-full rounded-lg object-contain shadow-2xl ring-1 ring-white/10"
@@ -128,13 +138,6 @@
             <p class="mt-1 text-xs leading-relaxed text-slate-500">
               This entry is cataloged as a digital reference. You can launch the interactive GIS layer or visit the source repository.
             </p>
-          </div>
-
-          <div class="mt-3 flex items-center gap-4 rounded-full border border-white/10 bg-slate-900/80 px-4 py-1.5 text-xs text-white shadow-lg">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Severity:</span>
-            <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-[#facc15]" /> Low</span>
-            <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-[#fb923c]" /> Medium</span>
-            <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-[#ef4444]" /> High</span>
           </div>
         </div>
       </section>
@@ -183,6 +186,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import * as mapsApi from '@/services/mapsApi'
+import MediaImage from '@/components/MediaImage.vue'
 import { NOAH_HAZARD_LAYERS } from '@/services/noahHazardLayers'
 
 const route = useRoute()

@@ -27,7 +27,11 @@ class HazardMapViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def archived(self, request):
-        maps = HazardMap.objects.filter(is_archived=True, barangay=request.user.barangay).order_by('hazard_type', 'map_title')
+        maps = (
+            HazardMap.objects.filter(is_archived=True, barangay=request.user.barangay)
+            .select_related('barangay', 'uploaded_by')
+            .order_by('hazard_type', 'map_title')
+        )
         return Response(self.get_serializer(maps, many=True).data)
 
     @action(detail=True, methods=['post'])
@@ -41,7 +45,11 @@ class HazardMapViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = HazardMap.objects.filter(is_archived=False).order_by('hazard_type', 'map_title')
+        qs = (
+            HazardMap.objects.filter(is_archived=False)
+            .select_related('barangay', 'uploaded_by')
+            .order_by('hazard_type', 'map_title')
+        )
         if user.role == UserRole.MDRRMO_OFFICER:
             # The MDRRMO Officer covers both barangays; the list asks which one
             # to open before showing any maps.

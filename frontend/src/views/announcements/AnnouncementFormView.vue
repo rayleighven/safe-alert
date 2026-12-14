@@ -15,6 +15,7 @@
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="" disabled>Select Barangay</option>
+            <option value="all">All Barangays</option>
             <option v-for="b in barangayOptions" :key="b.barangay_id" :value="b.barangay_id">{{ b.name }}</option>
           </select>
         </div>
@@ -92,7 +93,7 @@
 
         <div v-if="imagePreview" class="rounded-lg border border-slate-200 p-3">
           <p class="mb-2 text-xs font-medium text-slate-500">Image Preview</p>
-          <img :src="imagePreview" alt="Announcement preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
+          <MediaImage :src="imagePreview" alt="Announcement preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
         </div>
 
         <div>
@@ -128,8 +129,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import AppNavBar from '@/components/AppNavBar.vue'
+import MediaImage from '@/components/MediaImage.vue'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as coreApi from '@/services/coreApi'
+import { confirmAction } from '@/services/confirm'
+
+const ALL_BARANGAYS = 'all'
 
 const route = useRoute()
 const router = useRouter()
@@ -170,7 +175,7 @@ onMounted(async () => {
       is_public: response.data.is_public,
       published_at: response.data.published_at ? response.data.published_at.slice(0, 16) : '',
       expires_at: response.data.expires_at ? response.data.expires_at.slice(0, 16) : '',
-      barangay: response.data.barangay || '',
+      barangay: response.data.barangay || (isMdrrmo.value ? ALL_BARANGAYS : ''),
       image_url: response.data.image_url || '',
     })
     selectedCategories.value = response.data.categories.map((c) => c.category)
@@ -209,6 +214,19 @@ function handlePreviewError() {
 }
 
 async function handleSubmit() {
+  const isAllBarangays = isMdrrmo.value && form.barangay === ALL_BARANGAYS
+  const confirmed = await confirmAction({
+    title: isEditMode.value ? 'Save announcement changes?' : 'Post this announcement?',
+    message: isAllBarangays
+      ? 'This announcement will be posted to all barangays and visible to residents and officials there.'
+      : isEditMode.value
+        ? 'The updated announcement will replace the current published version.'
+        : 'This announcement will be published for the selected barangay.',
+    confirmLabel: isEditMode.value ? 'Save changes' : 'Post announcement',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isSaving.value = true
   errorMessage.value = ''
   try {
@@ -218,7 +236,11 @@ async function handleSubmit() {
       expires_at: form.expires_at || null,
       categories: selectedCategories.value.map((category) => ({ category })),
     }
-    if (!isMdrrmo.value) delete basePayload.barangay // every other role keeps barangay fully server-assigned, unchanged
+    if (isMdrrmo.value) {
+      basePayload.barangay = isAllBarangays ? null : form.barangay
+    } else {
+      delete basePayload.barangay // every other role keeps barangay fully server-assigned
+    }
 
     let payload = basePayload
     if (imageFile.value) {
@@ -232,6 +254,10 @@ async function handleSubmit() {
         }
         payload.append(key, value)
       })
+      if (isMdrrmo.value && isAllBarangays) {
+        // FormData turns null into the string "null"; tell the API explicitly.
+        payload.append('all_barangays', 'true')
+      }
       payload.append('image', imageFile.value)
     }
 

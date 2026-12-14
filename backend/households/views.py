@@ -9,7 +9,6 @@ from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
@@ -17,6 +16,7 @@ from accounts.models import User
 from accounts.permissions import IsBarangayHealthworker, IsBarangaySecretary
 from core.choices import AuditAction, UserRole
 from core.models import Barangay
+from core.pagination import StandardResultsSetPagination
 from core.utils import write_audit_log
 
 from . import rbi_import
@@ -61,6 +61,37 @@ def _sync_household_contact(member):
         household.save(update_fields=['contact_number', 'updated_at'])
 
 
+def _sync_head_of_family(household):
+    """Keep member relationships in step with the household's head of family.
+
+    The household form picks the head from the household's own members (it used
+    to be free text), so the member carrying that name becomes the single
+    "Head of Family" and the household contact follows their number. Any other
+    member still labelled as head is cleared: a relationship is relative to the
+    head, so it has to be re-entered by the officer rather than guessed.
+    """
+    name = (household.head_of_family or '').strip()
+    if not name:
+        return
+    members = list(household.members.filter(is_archived=False))
+    head = next(
+        (member for member in members if (member.full_name or '').strip().lower() == name.lower()),
+        None,
+    )
+    if head is None:
+        return
+    for member in members:
+        is_head = member.member_id == head.member_id
+        relationship = (member.relationship or '').strip().lower()
+        if is_head and relationship not in HEAD_RELATIONSHIPS:
+            member.relationship = 'Head of Family'
+            member.save(update_fields=['relationship', 'updated_at'])
+        elif not is_head and relationship in HEAD_RELATIONSHIPS:
+            member.relationship = ''
+            member.save(update_fields=['relationship', 'updated_at'])
+    _sync_household_contact(head)
+
+
 def _seed_age_flags(member):
     """Senior citizen / child follow from the birth date; PWD and pregnant do not."""
     if not member.age and member.birth_date:
@@ -97,20 +128,23 @@ def _verify_nested_household_access(request, household_pk):
         # Nested list/create routes do not invoke DRF object permissions, so
         # enforce the same barangay boundary explicitly for every role.
         raise PermissionDenied('You do not have access to this household.')
+    return household
 
 
-class HouseholdPagination(PageNumberPagination):
-    """50 households per page, but only when the client asks for a page.
+def _verify_bhw_purok_write(request, household):
+    """A BHW may only change health details for households in their purok."""
+    if request.user.role != UserRole.BARANGAY_HEALTHWORKER:
+        return
+    assigned = (request.user.assigned_purok or '').strip().casefold()
+    household_purok = (household.purok or '').strip().casefold()
+    if not assigned or assigned != household_purok:
+        raise PermissionDenied(
+            'You can only update households in your assigned purok.'
+        )
 
-    Requests that predate pagination (the dashboards load the full list to build
-    their summaries) keep receiving the plain list, so their behaviour is
-    unchanged. The household records page sends ``page``/``page_size`` and gets
-    the usual DRF ``count``/``next``/``previous``/``results`` envelope.
-    """
 
-    page_size = 50
-    page_size_query_param = 'page_size'
-    max_page_size = 100
+class HouseholdPagination(StandardResultsSetPagination):
+    """Households use the project-wide 50/200 pagination policy."""
 
 
 class HouseholdViewSet(viewsets.ModelViewSet):
@@ -172,7 +206,11 @@ class HouseholdViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def archived(self, request):
-        households = Household.objects.filter(is_archived=True, barangay=request.user.barangay).order_by('household_number')
+        households = (
+            Household.objects.filter(is_archived=True, barangay=request.user.barangay)
+            .select_related('barangay', 'resident_user')
+            .order_by('household_number')
+        )
         serializer = HouseholdListSerializer(households, many=True)
         data = serializer.data
         for record, household in zip(data, households):
@@ -195,7 +233,11 @@ class HouseholdViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Household.objects.filter(is_archived=False).order_by('household_number')
+        qs = (
+            Household.objects.filter(is_archived=False)
+            .select_related('barangay', 'resident_user', 'encoded_by')
+            .order_by('household_number')
+        )
         if user.role == UserRole.MDRRMO_OFFICER:
             # The MDRRMO Officer covers both barangays; the household page asks
             # which barangay to open before listing any records.
@@ -204,7 +246,17 @@ class HouseholdViewSet(viewsets.ModelViewSet):
             qs = qs.filter(resident_user=user)
         else:
             qs = qs.filter(barangay=user.barangay)
-        return self._apply_list_filters(qs)
+        qs = self._apply_list_filters(qs)
+        if self.action not in ('list',):
+            # Detail/edit screens render nested members and assessments.
+            qs = qs.prefetch_related(
+                Prefetch(
+                    'members',
+                    queryset=HouseholdMember.objects.order_by('created_at'),
+                ),
+                'vulnerability_indicators',
+            )
+        return qs
 
     def _scope_to_requested_barangay(self, qs):
         """Narrow the list to one barangay. Only the MDRRMO Officer gets this choice."""
@@ -233,13 +285,6 @@ class HouseholdViewSet(viewsets.ModelViewSet):
         if purok:
             qs = qs.filter(purok__iexact=purok)
         return qs
-
-    def paginate_queryset(self, queryset):
-        """Paginate only when the client asks for a page (see HouseholdPagination)."""
-        params = self.request.query_params
-        if 'page' not in params and 'page_size' not in params:
-            return None
-        return super().paginate_queryset(queryset)
 
     @action(detail=False, methods=['get'])
     def puroks(self, request):
@@ -316,6 +361,7 @@ class HouseholdViewSet(viewsets.ModelViewSet):
                 encoded_by=self.request.user,
                 barangay=self.request.user.barangay,
             )
+            _sync_head_of_family(instance)
         write_audit_log(
             user=self.request.user, action=AuditAction.CREATE,
             table_affected='households', record_id=instance.household_id, request=self.request,
@@ -323,6 +369,10 @@ class HouseholdViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         instance = serializer.save()
+        # The edit form chooses the head from the household's own members, so a
+        # changed head has to move the "Head of Family" relationship with it.
+        if 'head_of_family' in serializer.validated_data:
+            _sync_head_of_family(instance)
         if 'purok' in serializer.validated_data and instance.resident_user_id:
             User.objects.filter(user_id=instance.resident_user_id).update(assigned_purok=instance.purok)
         write_audit_log(
@@ -361,10 +411,14 @@ class HouseholdMemberViewSet(viewsets.ModelViewSet):
         return super().get_permissions()
 
     def get_queryset(self):
-        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
-        return HouseholdMember.objects.filter(
-            household_id=self.kwargs['household_pk'], is_archived=False
-        ).order_by('full_name')
+        household = _verify_nested_household_access(self.request, self.kwargs['household_pk'])
+        return (
+            HouseholdMember.objects.filter(
+                household_id=household.household_id, is_archived=False
+            )
+            .select_related('household')
+            .order_by('full_name')
+        )
 
     def perform_create(self, serializer):
         _verify_nested_household_access(self.request, self.kwargs['household_pk'])
@@ -380,7 +434,8 @@ class HouseholdMemberViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        _verify_nested_household_access(self.request, self.kwargs['household_pk'])
+        household = _verify_nested_household_access(self.request, self.kwargs['household_pk'])
+        _verify_bhw_purok_write(self.request, household)
         if self.request.user.role == UserRole.BARANGAY_HEALTHWORKER:
             disallowed = _submitted_fields(self.request) - set(HEALTH_FLAG_FIELDS)
             if disallowed:
@@ -422,9 +477,13 @@ class VulnerabilityIndicatorViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         _verify_nested_household_access(self.request, self.kwargs['household_pk'])
-        return VulnerabilityIndicator.objects.filter(
-            household_id=self.kwargs['household_pk'], is_archived=False
-        ).order_by('-assessed_at')
+        return (
+            VulnerabilityIndicator.objects.filter(
+                household_id=self.kwargs['household_pk'], is_archived=False
+            )
+            .select_related('household', 'assessed_by')
+            .order_by('-assessed_at')
+        )
 
     def _enforce_bhw_field_restriction(self, request):
         if request.user.role == UserRole.BARANGAY_HEALTHWORKER:

@@ -6,16 +6,22 @@
   html {
     min-width: 320px;
     overflow-x: hidden;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    font-family: 'Public Sans', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    /* Public Sans ships real tabular figures; the previous cv02–cv11
+       features belong to Inter and did nothing here. */
+    font-feature-settings: 'tnum' 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   body {
     min-width: 320px;
     max-width: 100%;
     overflow-x: hidden;
-    color: #1e293b;
-    background-color: #f8fafc;
+    font-size: var(--sa-text-base);
+    line-height: 1.5;
+    color: var(--sa-ink);
+    background-color: var(--sa-paper);
   }
   #app {
     min-height: 100vh;
@@ -31,27 +37,32 @@
   input, select, textarea {
     max-width: 100%;
   }
+  ::selection {
+    background-color: var(--sa-navy-soft);
+    color: var(--sa-navy-strong);
+  }
 }
 
 /* Clean scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--sa-line-strong);
   border-radius: 9999px;
+  border: 2px solid var(--sa-paper);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--sa-ink-faint);
 }
 
 /* Accessible focus styling */
 :focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--sa-focus);
   outline-offset: 2px;
 }
 
@@ -67,4 +78,20 @@ input[type='password']::-ms-clear {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Motion is a garnish, never a requirement: users who ask for less motion get
+ * an effectively static interface. Status dots keep their colour, lose their
+ * pulse.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

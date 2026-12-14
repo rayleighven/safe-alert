@@ -227,11 +227,18 @@ class Command(BaseCommand):
             users.append(user)
             credentials.append((barangay_name, UserRole.RESIDENT, username, resident_password))
 
+            # Fake but usable contact details for local testing. Poblacion and
+            # Cambanac use separate ranges so the numbers stay unique per branch.
+            phone_offset = 0 if prefix == 'pob' else 5_000_000
+            contact_number = f'0917{phone_offset + household_index:07d}'
+            head['email'] = user.email
+            head['contact_number'] = contact_number
+
             household = Household(
                 barangay=barangay,
                 household_number=f"FAKE-{prefix.upper()}-{household_index:05d}",
                 head_of_family=head['full_name'],
-                contact_number='0000000000',
+                contact_number=contact_number,
                 address=f'{purok}, {barangay_name}, Baclayon, Bohol',
                 purok=purok,
                 total_members=family_size,

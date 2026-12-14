@@ -63,7 +63,7 @@
 
         <div v-if="imagePreview" class="rounded-lg border border-slate-200 p-3">
           <p class="mb-2 text-xs font-medium text-slate-500">Image Preview</p>
-          <img :src="imagePreview" alt="Hazard map preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
+          <MediaImage :src="imagePreview" alt="Hazard map preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
         </div>
 
         <div>
@@ -110,7 +110,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppNavBar from '@/components/AppNavBar.vue'
+import MediaImage from '@/components/MediaImage.vue'
 import * as mapsApi from '@/services/mapsApi'
+import { confirmAction } from '@/services/confirm'
 
 const route = useRoute()
 const router = useRouter()
@@ -173,6 +175,16 @@ function handlePreviewError() {
 }
 
 async function handleSubmit() {
+  const confirmed = await confirmAction({
+    title: isEditMode.value ? 'Save hazard map changes?' : 'Add this hazard map?',
+    message: isEditMode.value
+      ? 'The hazard map reference will be updated with these changes.'
+      : 'This hazard map reference will be added to the barangay records.',
+    confirmLabel: isEditMode.value ? 'Save changes' : 'Add map',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isSaving.value = true
   errorMessage.value = ''
   try {

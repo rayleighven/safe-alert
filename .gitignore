@@ -1,0 +1,28 @@
+# Environment secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Local runtime and build artifacts
+**/__pycache__/
+*.py[cod]
+backend/.venv/
+backend/venv/
+frontend/node_modules/
+frontend/dist/
+backend/staticfiles/
+backend/media/
+*.log
+*.dump
+*.sql
+*.sqlite3
+
+# Local credential and household workbooks (keep backend test fixtures)
+/fake_account_credentials*.xlsx
+/fake_account_credentials*.csv
+/RBI_Fake_Households.xlsx
+/~$*

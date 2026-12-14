@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6 pb-6 max-w-2xl">
+  <div class="space-y-6 pb-6 max-w-2xl" :class="{ 'resident-account': isResident }">
     <header class="space-y-3">
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
         <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
@@ -17,7 +17,7 @@
     <form v-else @submit.prevent="handleSave" class="space-y-5 bg-white rounded-2xl border border-slate-200/80 shadow-card p-6">
       <div class="flex flex-wrap items-center gap-4 border-b border-slate-100 pb-5">
         <div class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-xl font-bold text-blue-700">
-          <img v-if="avatarPreview" :src="avatarPreview" alt="Profile picture preview" class="h-full w-full object-cover" />
+          <MediaImage v-if="avatarPreview" :src="avatarPreview" alt="Profile picture preview" class="h-full w-full object-cover"><template #fallback>{{ initials }}</template></MediaImage>
           <span v-else>{{ initials }}</span>
         </div>
         <div>
@@ -61,6 +61,7 @@
             required
             autocomplete="given-name"
             pattern="[A-Za-zÀ-ÖØ-öø-ÿÑñ'.\- ]+"
+            maxlength="150"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
             @input="form.first_name = sanitizeName(form.first_name)"
           />
@@ -74,13 +75,15 @@
             required
             autocomplete="family-name"
             pattern="[A-Za-zÀ-ÖØ-öø-ÿÑñ'.\- ]+"
+            maxlength="150"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
             @input="form.last_name = sanitizeName(form.last_name)"
           />
         </div>
       </div>
       <p class="text-xs text-slate-500">
-        First and last name are required and can only contain letters, spaces, hyphens, apostrophes and periods.
+        First and last name are required. Use letters with single spaces, hyphens, apostrophes or periods.
+        Names made only of punctuation, or with repeated spaces or punctuation, are not accepted.
       </p>
  
       <div>
@@ -119,6 +122,14 @@
           <span class="block font-medium text-slate-700">Status</span>
           {{ profile.status }}
         </div>
+      </div>
+
+      <div v-if="profile.role === 'Barangay Healthworker'" class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm">
+        <span class="block font-medium text-slate-700">Assigned purok</span>
+        <p class="mt-0.5 font-semibold text-blue-900">{{ profile.assigned_purok || 'Not assigned' }}</p>
+        <p class="mt-1 text-xs text-slate-600">
+          You can update household health details only for households in this purok.
+        </p>
       </div>
  
       <p v-if="saveMessage" :class="saveSuccess ? 'text-green-600' : 'text-red-600'" class="text-sm">
@@ -227,10 +238,13 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as authApi from '@/services/authApi'
+import { confirmAction } from '@/services/confirm'
 import { useAuthStore } from '@/stores/auth'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
+import MediaImage from '@/components/MediaImage.vue'
  
 const authStore = useAuthStore()
+const isResident = computed(() => authStore.user?.role === 'Resident')
 const router = useRouter()
  
 const isLoading = ref(true)
@@ -247,7 +261,7 @@ const showPasswordConfirm = ref(false)
 const showCurrentPassword = ref(false)
 const showNewPassword = ref(false)
  
-const profile = reactive({ role: '', status: '' })
+const profile = reactive({ role: '', status: '', assigned_purok: '' })
 const form = reactive({ username: '', first_name: '', last_name: '', email: '', contact_number: '' })
 // A username can be changed once every 30 days; the server decides when.
 const usernameChangedAt = ref(null)
@@ -290,6 +304,8 @@ onMounted(async () => {
 })
  
 const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿÑñ'’.\- ]+$/
+const NAME_LETTER_PATTERN = /[A-Za-zÀ-ÖØ-öø-ÿÑñ]/
+const NAME_SEPARATOR_RUN = /\s{2,}|[.'’\-]{2,}/
 
 // Drop anything that cannot be part of a name as the user types, so a digit
 // never lands in the field in the first place.
@@ -318,6 +334,24 @@ function nameError(value, label) {
   if (!text) return `${label} cannot be empty.`
   if (/\d/.test(text)) return `${label} cannot contain numbers.`
   if (!NAME_PATTERN.test(text)) return `${label} may only contain letters, spaces, hyphens, apostrophes and periods.`
+  if (
+    !NAME_LETTER_PATTERN.test(text)
+    || NAME_SEPARATOR_RUN.test(text)
+    || /^[ \-'’.]/.test(text)
+    || /[-'’]$/.test(text)
+    || (text.match(/\./g) || []).length > 2
+    || (text.match(/-/g) || []).length > 2
+    || (text.match(/['’]/g) || []).length > 2
+    || (text.match(/ /g) || []).length > 5
+    || (text.match(/[.'’\-]/g) || []).length > 5
+    || text.split(/\s+/).some((token) => (
+      !NAME_LETTER_PATTERN.test(token)
+      || /^[ \-'’.]/.test(token)
+      || /[-'’]$/.test(token)
+    ))
+  ) {
+    return `${label} must contain letters and cannot use repeated or excessive spaces, hyphens, apostrophes or periods.`
+  }
   return ''
 }
 
@@ -335,6 +369,16 @@ async function handleSave() {
     return
   }
 
+  if (!isResident.value) {
+    const confirmed = await confirmAction({
+      title: 'Save profile changes?',
+      message: 'Your profile details will be updated.',
+      confirmLabel: 'Save changes',
+      confirmVariant: 'primary',
+    })
+    if (!confirmed) return
+  }
+
   isSaving.value = true
   try {
     const payload = new FormData()
@@ -346,8 +390,7 @@ async function handleSave() {
     if (avatarFile.value) payload.append('avatar', avatarFile.value)
     const response = await authApi.updateProfile(payload)
     avatarPreview.value = response.data.avatar || avatarPreview.value
-    authStore.user = { ...authStore.user, ...response.data }
-    localStorage.setItem('safe_alert_user', JSON.stringify(authStore.user))
+    authStore.updateUser(response.data)
     usernameChangedAt.value = response.data.username_changed_at || usernameChangedAt.value
     usernameChangeAvailableAt.value = response.data.username_change_available_at || usernameChangeAvailableAt.value
     avatarFile.value = null
@@ -419,3 +462,36 @@ async function confirmPasswordChange() {
   }
 }
 </script>
+
+<style scoped>
+/*
+ * Resident-only presentation layer. The staff profile form keeps its existing
+ * appearance because these rules only apply when `.resident-account` is present.
+ */
+.resident-account :deep(h1) {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--sa-ink);
+}
+.resident-account :deep(label) {
+  font-weight: 600;
+  color: var(--sa-ink-secondary);
+}
+.resident-account :deep(input),
+.resident-account :deep(select),
+.resident-account :deep(textarea) {
+  min-height: 48px;
+  border-radius: 8px;
+  border-color: var(--sa-line-strong);
+  font-size: 16px;
+}
+.resident-account :deep(button[type='submit']) {
+  background-color: var(--sa-navy);
+  border-radius: 8px;
+  min-height: 48px;
+  font-size: 15px;
+}
+.resident-account :deep(button[type='submit']:hover) {
+  background-color: var(--sa-navy-strong);
+}
+</style>

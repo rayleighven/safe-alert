@@ -1,7 +1,7 @@
 import api from './api'
 
-export function listAnnouncements() {
-  return api.get('/announcements/')
+export function listAnnouncements(params) {
+  return params ? api.get('/announcements/', { params }) : api.get('/announcements/')
 }
 
 export function listArchivedAnnouncements() {
@@ -28,8 +28,13 @@ export function archiveAnnouncement(announcementId) {
   return api.delete(`/announcements/${announcementId}/`)
 }
 
-export function listSmsNotifications() {
-  return api.get('/sms-notifications/')
+export function listSmsNotifications(params) {
+  return params ? api.get('/sms-notifications/', { params }) : api.get('/sms-notifications/')
+}
+
+// Detail includes the per-recipient delivery logs; the list omits them.
+export function getSmsNotification(smsId) {
+  return api.get(`/sms-notifications/${smsId}/`)
 }
 
 // Creates the broadcast and sends it in the same request — every barangay

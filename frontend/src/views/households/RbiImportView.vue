@@ -250,6 +250,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import * as householdsApi from '@/services/householdsApi'
+import { confirmAction } from '@/services/confirm'
 import { useAuthStore } from '@/stores/auth'
 
 const MAX_ISSUES_SHOWN = 20
@@ -337,6 +338,14 @@ async function analyze() {
 
 async function commit() {
   if (!selectedFile.value) return
+  const confirmed = await confirmAction({
+    title: 'Import this RBI file?',
+    message: 'The validated households and members from this workbook will be added to the barangay records.',
+    confirmLabel: 'Import households',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isImporting.value = true
   commitError.value = ''
   try {

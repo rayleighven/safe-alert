@@ -15,19 +15,22 @@ sheet before anything is saved. Nothing is written to the database here —
 """
 
 import re
+import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from django.db import transaction
 
+from accounts.models import AuditLog
 from core.choices import AuditAction
-from core.utils import write_audit_log
+from core.utils import get_client_ip
 
 from .models import Household, HouseholdMember
 from .numbers import HouseholdNumberSequence
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_HOUSEHOLDS = 2000
+MAX_MEMBERS_PER_HOUSEHOLD = 200
 MAX_PREVIEW_HOUSEHOLDS = 100
 MAX_HEADER_SCAN_ROWS = 40
 HOUSEHOLD_NUMBER_LENGTH = 20
@@ -195,6 +198,7 @@ class ParsedHousehold:
     sheet: str = ''
     row: int | None = None
     members: list = field(default_factory=list)
+    member_keys: set = field(default_factory=set, repr=False)
     warnings: list = field(default_factory=list)
     number_generated: bool = False
 
@@ -543,6 +547,16 @@ class _SheetParser:
                         setattr(household, attribute, values[attribute])
 
             for member in members:
+                if len(household.members) >= MAX_MEMBERS_PER_HOUSEHOLD:
+                    self.result.issues.append(Issue(
+                        'warning',
+                        f'Household {household.household_number or household.head_of_family or ""} '
+                        f'was capped at {MAX_MEMBERS_PER_HOUSEHOLD} residents. '
+                        'Split the household in the workbook and import the rest separately.',
+                        sheet=sheet.name,
+                        row=offset,
+                    ))
+                    break
                 if self._is_duplicate_member(household, member):
                     continue
                 household.members.append(member)
@@ -622,11 +636,17 @@ class _SheetParser:
 
     @staticmethod
     def _is_duplicate_member(household, member):
+        """O(1) duplicate check per parsed household.
+
+        The previous implementation compared every member against every
+        existing member, which is O(n²) for a large roster (hundreds of
+        millions of normalisations for a 20,000-row sheet).
+        """
         key = (_normalize_label(member.full_name), member.birth_date)
-        return any(
-            (_normalize_label(existing.full_name), existing.birth_date) == key
-            for existing in household.members
-        )
+        if key in household.member_keys:
+            return True
+        household.member_keys.add(key)
+        return False
 
     @staticmethod
     def _is_blank(row):
@@ -789,6 +809,13 @@ def assign_household_numbers(result, barangay):
     """
     taken = {household.household_number for household in result.households if household.household_number}
     sequence = HouseholdNumberSequence(barangay)
+    # One query for every number already using this barangay's prefix, instead
+    # of one `exists()` per generated candidate.
+    taken |= set(
+        Household.objects.filter(
+            household_number__startswith=sequence.prefix,
+        ).values_list('household_number', flat=True)
+    )
 
     for household in result.households:
         number = _cut(_clean_text(household.household_number), HOUSEHOLD_NUMBER_LENGTH)
@@ -801,7 +828,7 @@ def assign_household_numbers(result, barangay):
             continue
 
         candidate = sequence.next()
-        while candidate in taken or Household.objects.filter(household_number=candidate).exists():
+        while candidate in taken:
             candidate = sequence.next()
         household.household_number = candidate
         household.number_generated = True
@@ -813,13 +840,25 @@ def assign_household_numbers(result, barangay):
 
 
 def commit_result(result, user, request=None):
-    """Create the parsed households in one transaction; duplicates are skipped."""
+    """Create the parsed households in one transaction.
+
+    Rows are inserted with ``bulk_create`` (households, then all members, then
+    the audit rows) instead of one INSERT per household/member. Existing
+    numbers are fetched once for the whole sheet rather than once per row.
+    """
     created_households = 0
     created_members = 0
 
     with transaction.atomic():
+        existing_numbers = set(
+            Household.objects.filter(
+                household_number__in=[h.household_number for h in result.households],
+            ).values_list('household_number', flat=True)
+        )
+
+        records = []
         for household in result.households:
-            if Household.objects.filter(household_number=household.household_number).exists():
+            if household.household_number in existing_numbers:
                 result.issues.append(Issue(
                     'warning',
                     f'Household {household.household_number} already exists and was skipped.',
@@ -827,19 +866,34 @@ def commit_result(result, user, request=None):
                     row=household.row,
                 ))
                 continue
+            existing_numbers.add(household.household_number)
+            records.append((
+                Household(
+                    household_id=uuid.uuid4(),
+                    barangay=user.barangay,
+                    household_number=household.household_number,
+                    head_of_family=household.head_of_family,
+                    contact_number=household.contact_number,
+                    address=household.address,
+                    purok=household.purok,
+                    total_members=len(household.members),
+                    encoded_by=user,
+                ),
+                household,
+            ))
 
-            record = Household.objects.create(
-                barangay=user.barangay,
-                household_number=household.household_number,
-                head_of_family=household.head_of_family,
-                contact_number=household.contact_number,
-                address=household.address,
-                purok=household.purok,
-                total_members=len(household.members),
-                encoded_by=user,
-            )
-            HouseholdMember.objects.bulk_create([
-                HouseholdMember(
+        if not records:
+            return {'households': 0, 'members': 0}
+
+        Household.objects.bulk_create(
+            [record for record, _household in records],
+            batch_size=500,
+        )
+
+        member_rows = []
+        for record, household in records:
+            for member in household.members:
+                member_rows.append(HouseholdMember(
                     household=record,
                     full_name=member.full_name,
                     # The sheet's contact column describes the household; it is
@@ -855,18 +909,23 @@ def commit_result(result, user, request=None):
                     is_pwd=member.is_pwd,
                     is_pregnant=member.is_pregnant,
                     is_child=member.is_child,
-                )
-                for member in household.members
-            ])
-            write_audit_log(
+                ))
+            created_households += 1
+            created_members += len(household.members)
+
+        HouseholdMember.objects.bulk_create(member_rows, batch_size=1000)
+
+        ip_address = get_client_ip(request) if request else None
+        AuditLog.objects.bulk_create([
+            AuditLog(
                 user=user,
                 action=AuditAction.CREATE,
                 table_affected='households',
                 record_id=record.household_id,
-                request=request,
+                ip_address=ip_address,
             )
-            created_households += 1
-            created_members += len(household.members)
+            for record, _household in records
+        ], batch_size=1000)
 
     return {'households': created_households, 'members': created_members}
 

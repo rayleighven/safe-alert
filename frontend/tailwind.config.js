@@ -4,9 +4,59 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
+        // Civic Signal type stack. The resident interface opts out with
+        // `.sa-resident-theme` (see src/styles/tokens.css).
+        sans: ['"Public Sans"', 'Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
       },
       colors: {
+        // Semantic tokens — values live in src/styles/tokens.css.
+        paper: 'var(--sa-paper)',
+        canvas: 'var(--sa-canvas-resident)',
+        surface: 'var(--sa-surface)',
+        sunken: 'var(--sa-sunken)',
+        ink: {
+          DEFAULT: 'var(--sa-ink)',
+          secondary: 'var(--sa-ink-secondary)',
+          muted: 'var(--sa-ink-muted)',
+          faint: 'var(--sa-ink-faint)',
+          inverse: 'var(--sa-ink-inverse)',
+          'inverse-muted': 'var(--sa-ink-inverse-muted)',
+          'inverse-faint': 'var(--sa-ink-inverse-faint)',
+        },
+        line: {
+          DEFAULT: 'var(--sa-line)',
+          strong: 'var(--sa-line-strong)',
+          inverse: 'var(--sa-line-inverse)',
+        },
+        navy: {
+          DEFAULT: 'var(--sa-navy)',
+          strong: 'var(--sa-navy-strong)',
+          soft: 'var(--sa-navy-soft)',
+          line: 'var(--sa-navy-line)',
+          chrome: 'var(--sa-chrome)',
+        },
+        ochre: {
+          DEFAULT: 'var(--sa-ochre)',
+          strong: 'var(--sa-ochre-strong)',
+          soft: 'var(--sa-ochre-soft)',
+          line: 'var(--sa-ochre-line)',
+        },
+        ok: {
+          DEFAULT: 'var(--sa-ok)',
+          soft: 'var(--sa-ok-soft)',
+          line: 'var(--sa-ok-line)',
+        },
+        danger: {
+          DEFAULT: 'var(--sa-danger)',
+          soft: 'var(--sa-danger-soft)',
+          line: 'var(--sa-danger-line)',
+        },
+        info: {
+          DEFAULT: 'var(--sa-info)',
+          soft: 'var(--sa-info-soft)',
+          line: 'var(--sa-info-line)',
+        },
+        // Legacy brand ramp, retained so existing utility classes keep working.
         brand: {
           50: '#f0f6ff',
           100: '#e0edfe',
@@ -21,9 +71,18 @@ export default {
           950: '#081e3a',
         },
       },
+      minHeight: {
+        tap: 'var(--sa-tap)',
+      },
+      minWidth: {
+        tap: 'var(--sa-tap)',
+      },
+      maxWidth: {
+        content: 'var(--sa-content-max)',
+      },
       boxShadow: {
-        'card': '0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.05)',
-        'card-hover': '0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04)',
+        'card': 'var(--sa-shadow-1)',
+        'card-hover': 'var(--sa-shadow-2)',
       },
     },
   },

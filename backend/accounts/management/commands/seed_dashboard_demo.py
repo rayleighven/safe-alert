@@ -138,7 +138,7 @@ class Command(BaseCommand):
                 defaults={
                     'barangay': barangay,
                     'head_of_family': f'Demo Family {index:02d}',
-                    'contact_number': f'000000{index:04d}',
+                    'contact_number': f'0917{8_000_000 + index:07d}',
                     'address': f'Demo address {index}, {barangay.name}, Baclayon, Bohol',
                     'purok': f'Purok {((index - 1) % 5) + 1}',
                     'total_members': HOUSEHOLD_MEMBERS[index - 1],
@@ -162,6 +162,8 @@ class Command(BaseCommand):
                         'sex': Sex.FEMALE if member_index in (2, 4) else Sex.MALE,
                         'relationship': 'Head' if member_index == 0 else 'Family member',
                         'occupation': 'Demo record',
+                        'email': f'demo_resident_{index:02d}@example.invalid' if member_index == 0 else None,
+                        'contact_number': household.contact_number if member_index == 0 else None,
                         'is_senior_citizen': age >= 60,
                         'is_child': age < 18,
                         'is_pwd': (index <= 3 and member_index == 1) or (index in (6, 8) and member_index == 0),

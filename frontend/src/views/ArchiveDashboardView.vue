@@ -85,6 +85,7 @@ import * as householdsApi from '@/services/householdsApi'
 import * as centersApi from '@/services/evacuationCentersApi'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as mapsApi from '@/services/mapsApi'
+import { confirmAction } from '@/services/confirm'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -168,7 +169,13 @@ async function activateTab(key) {
 }
 
 async function restoreRecord(record) {
-  if (!window.confirm('Restore this record?')) return
+  const confirmed = await confirmAction({
+    title: 'Restore archived record?',
+    message: 'This record will return to its active list.',
+    confirmLabel: 'Restore',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
   const key = activeTab.value
   const id = recordId(record)
   restoringId.value = id

@@ -91,6 +91,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppNavBar from '@/components/AppNavBar.vue'
 import * as householdsApi from '@/services/householdsApi'
+import { listResults } from '@/services/api'
 
 const router = useRouter()
 const households = ref([])
@@ -135,8 +136,8 @@ function priorityBadgeClass(priority) {
 }
 
 onMounted(async () => {
-  const response = await householdsApi.listHouseholds()
-  households.value = response.data
+  const response = await householdsApi.listHouseholds({ page_size: 200 })
+  households.value = listResults(response)
   isLoading.value = false
 })
 </script>

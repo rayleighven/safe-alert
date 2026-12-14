@@ -29,6 +29,9 @@ class HazardMap(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(hazard_type__in=HazardType.values), name='hazard_maps_type_valid'),
         ]
+        indexes = [
+            models.Index(fields=['barangay', 'is_archived'], name='map_bar_active_idx'),
+        ]
 
     def __str__(self):
         return self.map_title

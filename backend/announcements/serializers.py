@@ -28,17 +28,18 @@ class AnnouncementSerializer(StrictModelSerializer):
             'is_archived', 'archived_at', 'categories',
         ]
         # posted_by is always server-set from the requesting user. barangay
-        # is too, EXCEPT for the MDRRMO Officer (whose own .barangay is None,
-        # spanning both) — for them it's a required, explicitly-chosen input,
-        # enforced/validated in AnnouncementViewSet._resolve_announcement_barangay,
-        # not here. It stays out of read_only_fields so that field can carry
-        # client input; every other role's submitted barangay (if any) is
-        # still fully discarded and overridden server-side, same as before.
+        # is too, EXCEPT for the MDRRMO Officer — they may choose one barangay
+        # or send null/omit it for a municipality-wide announcement. The value
+        # is enforced/validated in
+        # AnnouncementViewSet._resolve_announcement_barangay, not here. It
+        # stays out of read_only_fields so that field can carry client input;
+        # every other role's submitted barangay is still fully discarded and
+        # overridden server-side.
         read_only_fields = [
             'announcement_id', 'posted_by',
             'created_at', 'updated_at', 'is_archived', 'archived_at',
         ]
-        extra_kwargs = {'barangay': {'required': False}}
+        extra_kwargs = {'barangay': {'required': False, 'allow_null': True}}
 
     def to_internal_value(self, data):
         # Multipart form submissions (used when an image file is attached)
@@ -103,11 +104,13 @@ class SMSLogSerializer(StrictModelSerializer):
         read_only_fields = fields  # entirely system-generated when the broadcast is sent
 
 
-class SMSNotificationSerializer(StrictModelSerializer):
-    logs = SMSLogSerializer(many=True, read_only=True)
-    # Only meaningful for recipient_type='Custom': the official picks the
-    # households in the send form, so the list arrives with the same POST that
-    # sends the broadcast. Not stored on the model — it becomes SMSLog rows.
+class SMSNotificationListSerializer(StrictModelSerializer):
+    """Broadcast summary for list screens — recipient logs are omitted.
+
+    Embedding every ``SMSLog`` (one per household) in a 50-row page made a
+    single list request tens of thousands of rows. The detail endpoint still
+    returns the logs for the expandable audit table.
+    """
     household_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False, write_only=True,
     )
@@ -119,10 +122,8 @@ class SMSNotificationSerializer(StrictModelSerializer):
             'sms_id', 'barangay', 'subject', 'message_body', 'recipient_type',
             'total_recipients', 'sent_count', 'failed_count', 'status',
             'initiated_by', 'sent_by', 'sent_at', 'created_at', 'is_archived',
-            'archived_at', 'logs', 'household_ids',
+            'archived_at', 'household_ids',
         ]
-        # Only subject/message_body/recipient_type/household_ids are ever
-        # client-supplied — everything else is computed when the broadcast is sent.
         read_only_fields = [
             'sms_id', 'barangay', 'total_recipients', 'sent_count', 'failed_count',
             'status', 'initiated_by', 'sent_at', 'created_at', 'is_archived', 'archived_at',
@@ -141,3 +142,10 @@ class SMSNotificationSerializer(StrictModelSerializer):
         user = obj.initiated_by
         full_name = f'{user.first_name or ""} {user.last_name or ""}'.strip()
         return full_name or user.username
+
+
+class SMSNotificationSerializer(SMSNotificationListSerializer):
+    logs = SMSLogSerializer(many=True, read_only=True)
+
+    class Meta(SMSNotificationListSerializer.Meta):
+        fields = SMSNotificationListSerializer.Meta.fields + ['logs']

@@ -1,80 +1,71 @@
 <template>
   <div class="space-y-6 pb-6">
     <!-- Header with Breadcrumb and Actions -->
-    <header class="space-y-3">
-      <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
-        <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-          <span class="text-slate-800">{{ isResident ? 'My Household' : 'Household Records' }}</span>
-      </nav>
-
-      <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{{ isResident ? 'My Household' : 'Household Records' }}</h1>
-          <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
-            <template v-if="isResident">View your household details and the members linked to your household.</template>
-            <template v-else>
-            Registered household records, CART vulnerability profiles, and evacuation prioritization.
-            </template>
-          </p>
-        </div>
+    <AppPageHeader
+      :title="isResident ? 'My household' : 'Household records'"
+      :description="isResident
+        ? 'View your household details and the members linked to your household.'
+        : 'Household records with prototype CART screening results for local review.'"
+      :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: isResident ? 'My household' : 'Household records' }]"
+    >
+      <template #actions>
         <div v-if="isSecretary" class="flex flex-wrap items-center gap-2">
-          <router-link
-            to="/households/import"
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-semibold text-blue-700 shadow-sm transition-all hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-          >
+          <AppButton variant="secondary" to="/households/import">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V4.5m0 0L7.5 9m4.5-4.5L16.5 9M4.5 19.5h15" />
             </svg>
             <span>Import RBI Excel</span>
-          </router-link>
-          <router-link
-            to="/households/new"
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-          >
+          </AppButton>
+          <AppButton to="/households/new">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
             </svg>
-            <span>New Household</span>
-          </router-link>
+            <span>New household</span>
+          </AppButton>
         </div>
-      </div>
-    </header>
+      </template>
+    </AppPageHeader>
+
+    <AppAlert v-if="isHealthworker" tone="info" role="status">
+      <span class="font-semibold">Your assigned purok: {{ assignedPurok }}.</span>
+      You can update household health details only for households in this purok.
+    </AppAlert>
 
     <!-- MDRRMO Officer: pick a barangay before any records are listed -->
-    <section v-if="isMdrrmo && !selectedBarangayId" class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
-      <h2 class="text-base font-bold text-slate-900">Choose a barangay</h2>
-      <p class="mt-1 text-xs text-slate-500">Household records are grouped by barangay. Pick one to open its list.</p>
-      <div v-if="isLoadingBarangays" class="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">Loading barangays...</div>
+    <section v-if="isMdrrmo && !selectedBarangayId" class="rounded-lg border border-line bg-surface p-5 sm:p-6">
+      <h2 class="text-lg font-semibold tracking-tight text-ink">Choose a barangay</h2>
+      <p class="mt-1 text-sm text-ink-muted">Household records are grouped by barangay. Pick one to open its list.</p>
+      <div v-if="isLoadingBarangays" class="mt-5 text-sm font-medium text-ink-faint">Loading barangays…</div>
       <div v-else class="mt-5 grid gap-3 sm:grid-cols-2">
         <button
           v-for="barangay in barangays"
           :key="barangay.barangay_id"
           type="button"
-          class="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-4 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/50"
+          class="group flex items-center justify-between gap-3 rounded-md border border-line bg-sunken px-4 py-4 text-left transition-colors hover:border-navy-line hover:bg-navy-soft"
           @click="openBarangay(barangay)"
         >
           <span>
-            <span class="block text-sm font-bold text-slate-900 group-hover:text-blue-700">{{ barangay.name }}</span>
-            <span class="mt-0.5 block text-xs text-slate-500">{{ barangay.municipality }}, {{ barangay.province }}</span>
+            <span class="block text-sm font-semibold text-ink group-hover:text-navy">{{ barangay.name }}</span>
+            <span class="mt-0.5 block text-xs text-ink-muted">{{ barangay.municipality }}, {{ barangay.province }}</span>
           </span>
-          <span aria-hidden="true" class="text-lg font-bold text-slate-400 group-hover:text-blue-600">&rarr;</span>
+          <span aria-hidden="true" class="text-lg font-semibold text-ink-faint group-hover:text-navy">&rarr;</span>
         </button>
       </div>
-      <p v-if="!isLoadingBarangays && barangays.length === 0" class="mt-4 text-xs text-slate-500">No barangays are registered yet.</p>
-      <p v-if="errorMessage" class="mt-4 text-sm text-red-700" role="alert">{{ errorMessage }}</p>
+      <p v-if="!isLoadingBarangays && barangays.length === 0" class="mt-4 text-sm text-ink-muted">No barangays are registered yet.</p>
+      <AppAlert v-if="errorMessage" tone="danger" class="mt-4">{{ errorMessage }}</AppAlert>
     </section>
 
     <template v-else>
     <!-- Filters & Search Toolbar -->
-    <div v-if="!isResident" class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card sm:p-4">
-      <span v-if="isMdrrmo" class="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">
+    <div v-if="!isResident" class="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-3 sm:p-4">
+      <span v-if="isMdrrmo" class="inline-flex items-center gap-2 rounded-md border border-navy-line bg-navy-soft px-3 py-2 text-xs font-semibold text-navy">
         {{ selectedBarangayName || 'Selected barangay' }}
-        <button type="button" class="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900" @click="chooseAnotherBarangay">Change</button>
+        <button type="button" class="rounded-sm underline underline-offset-2 hover:text-navy-strong" @click="chooseAnotherBarangay">Change</button>
       </span>
-      <div class="relative min-w-0 flex-1">
+
+      <div class="relative min-w-[14rem] flex-1">
         <label for="household-search" class="sr-only">Search households</label>
-        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400" aria-hidden="true">
+        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint" aria-hidden="true">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
           </svg>
@@ -83,152 +74,180 @@
           id="household-search"
           v-model="searchQuery"
           type="search"
-          placeholder="Search by household # or head of family..."
-          class="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+          placeholder="Search by household number or head of family…"
+          class="h-11 w-full rounded-md border border-line-strong bg-surface pl-10 pr-3 text-sm font-medium text-ink placeholder:text-ink-faint transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
         />
       </div>
 
-      <div class="flex items-center gap-2">
-        <label for="priority-filter-select" class="sr-only">Filter by Priority</label>
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="priority-filter-select" class="sr-only">Filter by household vulnerability level</label>
         <select
           id="priority-filter-select"
           v-model="priorityFilter"
-          class="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+          class="h-11 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
         >
-          <option value="">All Priorities</option>
-          <option value="High">High Priority</option>
-          <option value="Medium">Medium Priority</option>
-          <option value="Low">Low Priority</option>
+          <option value="">All vulnerability levels</option>
+          <option value="High">High vulnerability</option>
+          <option value="Medium">Moderate vulnerability</option>
+          <option value="Low">Low vulnerability</option>
         </select>
-        <label for="purok-filter-select" class="sr-only">Filter by Purok</label>
+        <label for="purok-filter-select" class="sr-only">Filter by purok</label>
         <select
           id="purok-filter-select"
           v-model="purokFilter"
-          class="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+          class="h-11 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
         >
-          <option value="">All Puroks</option>
+          <option value="">All puroks</option>
           <option v-for="purok in purokOptions" :key="purok" :value="purok">{{ purok }}</option>
         </select>
-        <button
-          v-if="searchQuery || priorityFilter || purokFilter"
-          type="button"
-          class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
-          @click="resetFilters"
-        >
+        <AppButton v-if="searchQuery || priorityFilter || purokFilter" variant="ghost" size="sm" @click="resetFilters">
           Reset
-        </button>
+        </AppButton>
       </div>
     </div>
 
     <!-- Data State: Loading, Empty, or Table -->
-    <div v-if="isLoading" class="rounded-2xl border border-slate-200/80 bg-white p-12 text-center shadow-card">
-      <div class="inline-flex h-10 w-10 animate-spin items-center justify-center rounded-full border-2 border-blue-600 border-t-transparent text-blue-600" />
-      <p class="mt-4 text-xs font-semibold uppercase tracking-wider text-slate-400">Loading household records...</p>
+    <div v-if="isLoading" class="overflow-hidden rounded-lg border border-line bg-surface" aria-hidden="true">
+      <div class="flex gap-6 border-b border-line bg-sunken px-4 py-3">
+        <AppSkeleton v-for="index in 5" :key="index" height="0.75rem" width="6rem" />
+      </div>
+      <div v-for="row in 6" :key="row" class="flex items-center gap-6 border-b border-line px-4 py-4 last:border-0">
+        <AppSkeleton height="0.875rem" width="7rem" />
+        <AppSkeleton height="0.875rem" width="11rem" />
+        <AppSkeleton height="0.875rem" width="6rem" />
+        <AppSkeleton height="0.875rem" width="4rem" />
+      </div>
     </div>
+    <p v-if="isLoading" class="sr-only" role="status">Loading household records…</p>
 
-    <div v-else-if="errorMessage" class="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
-      {{ errorMessage }}
-    </div>
+    <AppAlert v-else-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
-    <div v-else-if="filteredHouseholds.length === 0" class="rounded-2xl border border-slate-200/80 bg-white p-12 text-center shadow-card">
-      <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+    <AppEmptyState
+      v-else-if="filteredHouseholds.length === 0"
+      title="No households found"
+      :description="hasActiveFilters
+        ? 'Try clearing your filters or search keywords.'
+        : (isResident ? 'No household record is linked to this account. Contact your barangay office for help.' : 'No household records have been registered yet.')"
+    >
+      <template #icon>
+        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m7-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 9v-1a4 4 0 0 0-3-3.87m-1-12a4 4 0 0 1 0 7.75" />
         </svg>
-      </div>
-      <h3 class="mt-4 text-sm font-bold text-slate-800">No households found</h3>
-      <p class="mt-1 text-xs text-slate-500">
-        {{ hasActiveFilters ? 'Try clearing your filters or search keywords.' : (isResident ? 'No household record is linked to this account. Contact your barangay office for help.' : 'No household records have been registered yet.') }}
-      </p>
-      <button
-        v-if="hasActiveFilters"
-        type="button"
-        class="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        @click="resetFilters"
-      >
-        Clear filters
-      </button>
-    </div>
+      </template>
+      <template #action>
+        <AppButton v-if="hasActiveFilters" variant="secondary" @click="resetFilters">Clear filters</AppButton>
+      </template>
+    </AppEmptyState>
 
-    <div v-else class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
+    <div v-else-if="!isResident" class="overflow-hidden rounded-lg border border-line bg-surface">
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs sm:text-sm">
-          <thead class="border-b border-slate-200/70 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
             <tr>
-              <th scope="col" class="py-3 px-4">Household #</th>
-              <th scope="col" class="py-3 px-4">Head of Family</th>
-              <th scope="col" class="py-3 px-4">Purok</th>
-              <th scope="col" class="py-3 px-4 text-center">Members</th>
-              <th v-if="!isResident" scope="col" class="py-3 px-4">Priority</th>
-              <th v-if="!isResident" scope="col" class="py-3 px-4 text-right">Score</th>
-              <th v-if="isResident" scope="col" class="py-3 px-4 text-right">Household details</th>
+              <th scope="col" class="px-4 py-3">Household #</th>
+              <th scope="col" class="px-4 py-3">Head of family</th>
+              <th scope="col" class="hidden px-4 py-3 sm:table-cell">Purok</th>
+              <th scope="col" class="hidden px-4 py-3 text-center sm:table-cell">Members</th>
+              <th
+                v-if="!isResident"
+                scope="col"
+                class="px-4 py-3"
+                title="Prototype CART screening result. Review it with current conditions; it is not an evacuation recommendation."
+              >
+                Vulnerability level
+              </th>
+              <th
+                v-if="!isResident"
+                scope="col"
+                class="hidden px-4 py-3 text-right font-normal text-ink-faint sm:table-cell"
+                :title="CONFIDENCE_TOOLTIP"
+              >
+                {{ CONFIDENCE_LABEL }}
+              </th>
+              <th v-if="isResident" scope="col" class="px-4 py-3 text-right">Household details</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-100">
+          <tbody class="divide-y divide-line">
             <tr
               v-for="household in filteredHouseholds"
               :key="household.household_id"
-              class="cursor-pointer transition-colors hover:bg-blue-50/40 focus:bg-blue-50/50"
+              class="cursor-pointer transition-colors hover:bg-sunken focus-visible:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
               tabindex="0"
               @click="goToDetail(household.household_id)"
               @keydown.enter="goToDetail(household.household_id)"
             >
-              <td class="py-3.5 px-4 font-bold text-slate-800">{{ household.household_number }}</td>
-              <td class="py-3.5 px-4 font-medium text-slate-700">{{ household.head_of_family }}</td>
-              <td class="py-3.5 px-4 text-slate-600">{{ household.purok }}</td>
-              <td class="py-3.5 px-4 text-center tabular-nums font-semibold text-slate-700">{{ household.total_members }}</td>
-              <td v-if="!isResident" class="py-3.5 px-4">
-                <span
-                  v-if="household.evacuation_priority"
-                  :class="priorityBadgeClass(household.evacuation_priority)"
-                  class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                >
-                  {{ household.evacuation_priority }}
-                </span>
-                <span v-else class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
-                  Not assessed
-                </span>
+              <td class="px-4 py-3.5 font-semibold text-ink">{{ household.household_number }}</td>
+              <td class="px-4 py-3.5 text-ink-secondary">{{ household.head_of_family }}</td>
+              <td class="hidden px-4 py-3.5 text-ink-muted sm:table-cell">{{ household.purok }}</td>
+              <td class="hidden px-4 py-3.5 text-center font-medium text-ink tabular-nums sm:table-cell">{{ household.total_members }}</td>
+              <td v-if="!isResident" class="px-4 py-3.5">
+                <AppBadge v-if="household.evacuation_priority" :tone="priorityTone(household.evacuation_priority)">
+                  {{ vulnerabilityLabel(household.evacuation_priority) }}
+                </AppBadge>
+                <AppBadge v-else tone="neutral">Not yet assessed</AppBadge>
               </td>
-              <td v-if="!isResident" class="py-3.5 px-4 text-right tabular-nums font-bold text-slate-800">
-                {{ household.priority_score !== null && household.priority_score !== undefined ? household.priority_score + '%' : '—' }}
+              <td
+                v-if="!isResident"
+                class="hidden px-4 py-3.5 text-right font-medium text-ink-muted tabular-nums sm:table-cell"
+                :title="CONFIDENCE_TOOLTIP"
+              >
+                {{ confidenceLabel(household.priority_score) }}
               </td>
-              <td v-if="isResident" class="py-3.5 px-4 text-right">
-                <router-link :to="{ name: 'household-detail', params: { id: household.household_id } }" class="inline-flex min-h-10 items-center rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800" @click.stop>
+              <td v-if="isResident" class="px-4 py-3.5 text-right">
+                <AppButton size="sm" variant="secondary" :to="{ name: 'household-detail', params: { id: household.household_id } }" @click.stop>
                   View members
-                </router-link>
+                </AppButton>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs font-medium text-slate-500">
-        <span v-if="isPageLoading" class="inline-flex items-center gap-1.5 font-semibold text-blue-700" role="status">
-          <span class="h-3 w-3 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true" />
-          Loading page {{ page }}...
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-ink-muted">
+        <span v-if="isPageLoading" class="inline-flex items-center gap-2 font-medium text-navy" role="status">
+          <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-navy border-t-transparent" aria-hidden="true" />
+          Loading page {{ page }}…
         </span>
         <span v-else-if="isResident">Your household record · {{ households[0]?.total_members || 0 }} member(s)</span>
         <span v-else>Showing {{ pageStart }}&ndash;{{ pageEnd }} of {{ totalCount }} registered household(s)</span>
 
         <div v-if="!isResident && totalPages > 1" class="flex items-center gap-2">
-          <button
-            type="button"
-            :disabled="page <= 1 || isPageLoading"
-            class="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
-            @click="goToPage(page - 1)"
-          >
+          <AppButton size="sm" variant="secondary" :disabled="page <= 1 || isPageLoading" @click="goToPage(page - 1)">
             Previous
-          </button>
+          </AppButton>
           <span class="tabular-nums">Page {{ page }} of {{ totalPages }}</span>
-          <button
-            type="button"
-            :disabled="page >= totalPages || isPageLoading"
-            class="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
-            @click="goToPage(page + 1)"
-          >
+          <AppButton size="sm" variant="secondary" :disabled="page >= totalPages || isPageLoading" @click="goToPage(page + 1)">
             Next
-          </button>
+          </AppButton>
         </div>
       </div>
+      <p v-if="!isResident" class="border-t border-line bg-sunken px-4 py-3 text-xs leading-relaxed text-ink-muted">
+        {{ CONFIDENCE_EXPLANATION }}
+      </p>
+    </div>
+
+    <!-- Resident: one record, presented as a card instead of a data table. -->
+    <div v-else class="space-y-4">
+      <ResidentCard
+        v-for="household in filteredHouseholds"
+        :key="household.household_id"
+        kicker="Your household"
+        :title="`Household of ${household.head_of_family}`"
+        :description="`${household.purok} · ${household.total_members} members`"
+      >
+        <dl class="flex flex-wrap gap-x-8 gap-y-3 border-t border-line pt-4">
+          <div>
+            <dt class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Household number</dt>
+            <dd class="mt-1 text-[15px] font-semibold text-ink">{{ household.household_number }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Members</dt>
+            <dd class="mt-1 text-[15px] font-semibold text-ink">{{ household.total_members }}</dd>
+          </div>
+        </dl>
+        <AppButton class="mt-4" :to="{ name: 'household-detail', params: { id: household.household_id } }">
+          View household members
+        </AppButton>
+      </ResidentCard>
     </div>
     </template>
   </div>
@@ -240,6 +259,20 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as coreApi from '@/services/coreApi'
 import * as householdsApi from '@/services/householdsApi'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppBadge from '@/components/ui/AppBadge.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import ResidentCard from '@/components/resident/ResidentCard.vue'
+import AppEmptyState from '@/components/ui/AppEmptyState.vue'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppSkeleton from '@/components/ui/AppSkeleton.vue'
+import {
+  CONFIDENCE_EXPLANATION,
+  CONFIDENCE_LABEL,
+  CONFIDENCE_TOOLTIP,
+  confidenceLabel,
+  vulnerabilityLabel,
+} from '@/services/vulnerability'
 
 const route = useRoute()
 const router = useRouter()
@@ -273,6 +306,8 @@ const selectedBarangayName = computed(() => barangays.value.find((barangay) => b
 
 const isSecretary = computed(() => authStore.user?.role === 'Barangay Secretary')
 const isResident = computed(() => authStore.user?.role === 'Resident')
+const isHealthworker = computed(() => authStore.user?.role === 'Barangay Healthworker')
+const assignedPurok = computed(() => authStore.user?.assigned_purok || 'Not assigned')
 
 // Search and filters run on the server before paging, so the rows this page
 // holds are already the filtered result.
@@ -371,10 +406,10 @@ async function loadBarangays() {
   }
 }
 
-function priorityBadgeClass(priority) {
-  if (priority === 'High') return 'bg-red-100 text-red-700'
-  if (priority === 'Medium') return 'bg-amber-100 text-amber-800'
-  return 'bg-emerald-100 text-emerald-700'
+function priorityTone(priority) {
+  if (priority === 'High') return 'danger'
+  if (priority === 'Medium') return 'ochre'
+  return 'ok'
 }
 
 function goToDetail(householdId) {
@@ -384,6 +419,13 @@ function goToDetail(householdId) {
 onBeforeUnmount(() => clearTimeout(filterTimer))
 
 onMounted(async () => {
+  if (isHealthworker.value) {
+    try {
+      await authStore.fetchProfile()
+    } catch {
+      // The banner falls back to "Not assigned"; the record list still loads.
+    }
+  }
   if (isMdrrmo.value) await loadBarangays()
   if (isMdrrmo.value && !selectedBarangayId.value) {
     isLoading.value = false

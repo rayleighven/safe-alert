@@ -70,9 +70,30 @@ class User(AbstractUser):
             models.CheckConstraint(condition=models.Q(role__in=UserRole.values), name='users_role_valid'),
             models.CheckConstraint(condition=models.Q(status__in=UserStatus.values), name='users_status_valid'),
         ]
+        indexes = [
+            models.Index(fields=['barangay', 'status'], name='user_bar_status_idx'),
+            models.Index(fields=['role', 'status'], name='user_role_status_idx'),
+        ]
 
     def __str__(self):
         return f"{self.username} ({self.role})"
+
+    def save(self, *args, **kwargs):
+        """Keep Django's `is_active` flag in lock-step with `status`.
+
+        `status` is the account-administration source of truth (the UI edits
+        it), while Django's authentication backend and `createsuperuser`/admin
+        read `is_active`. Synchronising here covers every write path (API,
+        admin, shell), not just the serializer. `update_fields` is extended so
+        a targeted `save(update_fields=['status'])` also persists the flag.
+        """
+        expected_is_active = self.status == UserStatus.ACTIVE
+        if self.is_active != expected_is_active:
+            self.is_active = expected_is_active
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = set(update_fields) | {'is_active'}
+        return super().save(*args, **kwargs)
 
 
 class UserAddress(models.Model):
@@ -127,6 +148,10 @@ class AuditLog(models.Model):
             models.CheckConstraint(condition=models.Q(action__in=AuditAction.values), name='audit_logs_action_valid'),
         ]
         ordering = ['-performed_at']
+        indexes = [
+            models.Index(fields=['user', '-performed_at'], name='audit_user_time_idx'),
+            models.Index(fields=['table_affected', '-performed_at'], name='audit_table_time_idx'),
+        ]
 
     def __str__(self):
         return f"{self.user} - {self.action} @ {self.performed_at}"

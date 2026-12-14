@@ -1,17 +1,21 @@
 <template>
-  <div class="mx-auto max-w-5xl p-6">
-    <div class="mb-6">
-      <p class="text-sm text-slate-500">Household Records / {{ isEditMode ? 'Edit' : 'New Household' }}</p>
-      <h1 class="mt-1 text-2xl font-bold text-slate-800">{{ isEditMode ? 'Edit Household' : 'Register a Household' }}</h1>
-      <p v-if="!isEditMode" class="mt-1 text-sm text-slate-500">
-        Add the head of family and every household member below. The household number is assigned by the system.
-      </p>
-    </div>
+  <div class="space-y-6 pb-6">
+    <AppPageHeader
+      :title="isEditMode ? 'Edit household' : 'Register a household'"
+      :description="isEditMode
+        ? 'Update the household head and purok assignment.'
+        : 'Add the head of family and every household member below. The household number is assigned by the system.'"
+      :breadcrumb="[
+        { label: 'SAFE-ALERT', to: { name: 'dashboard' } },
+        { label: 'Household records', to: '/households' },
+        { label: isEditMode ? 'Edit household' : 'New household' },
+      ]"
+    />
 
     <form class="space-y-6" @submit.prevent="handleSubmit">
       <!-- Household details -->
-      <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 class="text-lg font-bold text-slate-800">Household details</h2>
+      <section class="rounded-lg border border-line bg-surface p-5 sm:p-6">
+        <h2 class="text-lg font-semibold tracking-tight text-ink">Household details</h2>
         <div class="mt-5 grid gap-4 sm:grid-cols-2">
           <div>
             <label class="form-label" for="household-number">Household number</label>
@@ -19,9 +23,9 @@
               id="household-number"
               :value="displayedNumber"
               readonly
-              class="form-input bg-slate-50 text-slate-500"
+              class="form-input is-readonly"
             />
-            <p class="mt-1 text-xs text-slate-500">Assigned by the system — numbers are unique and cannot be typed.</p>
+            <p class="mt-1.5 text-sm text-ink-muted">Assigned by the system — numbers are unique and cannot be typed.</p>
           </div>
 
           <div>
@@ -40,7 +44,7 @@
                 placeholder="e.g. Purok 12"
                 class="form-input"
               />
-              <p class="mt-1 text-xs text-slate-500">It becomes available in the dropdown for the next household.</p>
+              <p class="mt-1.5 text-sm text-ink-muted">It becomes available in the dropdown for the next household.</p>
             </div>
           </div>
 
@@ -50,55 +54,74 @@
               id="total-members"
               :value="displayedTotalMembers"
               readonly
-              class="form-input bg-slate-50 text-slate-500"
+              class="form-input is-readonly"
             />
-            <p class="mt-1 text-xs text-slate-500">Counted automatically from the family members below.</p>
+            <p class="mt-1.5 text-sm text-ink-muted">Counted automatically from the family members below.</p>
           </div>
 
-          <div v-if="isEditMode">
+          <div class="sm:col-span-2">
             <label class="form-label" for="head-of-family">Head of family</label>
-            <input id="head-of-family" v-model="form.head_of_family" required class="form-input" />
+            <select
+              v-if="!isEditMode"
+              id="head-of-family"
+              v-model="headMemberKey"
+              required
+              class="form-input"
+            >
+              <option value="" disabled>Select the head of family</option>
+              <option v-for="member in namedMembers" :key="member.key" :value="member.key">
+                {{ member.full_name }}{{ member.relationship ? ` · ${member.relationship}` : '' }}
+              </option>
+            </select>
+            <select v-else id="head-of-family" v-model="form.head_of_family" required class="form-input">
+              <option value="" disabled>Select the head of family</option>
+              <option v-for="name in editHeadOptions" :key="name" :value="name">{{ name }}</option>
+            </select>
+            <p v-if="!isEditMode && !namedMembers.length" class="mt-1.5 text-sm text-ink-muted">
+              Add a family member with a name below, then choose the head of family here.
+            </p>
+            <p v-else-if="isEditMode" class="mt-1.5 text-sm text-ink-muted">
+              Choosing a different member makes them the household head: the “Head of Family” relationship and the
+              household contact number follow them.
+            </p>
           </div>
         </div>
 
-        <p v-if="isEditMode" class="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+        <p v-if="isEditMode" class="mt-4 rounded-md border border-line bg-sunken p-3.5 text-sm leading-relaxed text-ink-secondary">
           Contact number, email and the rest of the family are edited from the household page — the head of
           the family's number is used as the household's contact.
         </p>
       </section>
 
       <!-- Family members -->
-      <section v-if="!isEditMode" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section v-if="!isEditMode" class="rounded-lg border border-line bg-surface p-5 sm:p-6">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 class="text-lg font-bold text-slate-800">Family members</h2>
-            <p class="mt-1 text-sm text-slate-500">
-              The first entry is the head of family. Health flags are assessed by the Barangay Healthworker.
+            <h2 class="text-lg font-semibold tracking-tight text-ink">Family members</h2>
+            <p class="mt-1 text-sm text-ink-muted">
+              The head of family is chosen above; these are the rest of the household. Health flags are assessed by
+              the Barangay Healthworker.
             </p>
           </div>
-          <button
-            type="button"
-            class="rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
-            @click="addMember"
-          >
+          <AppButton variant="secondary" size="sm" @click="addMember">
             + Add family member
-          </button>
+          </AppButton>
         </div>
 
         <div class="mt-5 space-y-5">
           <article
             v-for="(member, index) in members"
             :key="member.key"
-            class="rounded-xl border border-slate-200 p-5"
+            class="rounded-md border border-line bg-sunken p-5"
           >
             <div class="mb-4 flex items-center justify-between gap-3">
-              <h3 class="font-semibold text-slate-800">
-                {{ index === 0 ? 'Head of Family' : `Family Member ${index + 1}` }}
+              <h3 class="text-sm font-semibold text-ink">
+                {{ isHeadMember(member) ? 'Head of family' : `Family member ${index + 1}` }}
               </h3>
               <button
                 v-if="index > 0"
                 type="button"
-                class="text-sm font-semibold text-red-600 hover:text-red-700"
+                class="min-h-10 rounded-md px-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-soft"
                 @click="removeMember(index)"
               >
                 Remove
@@ -111,10 +134,10 @@
                 <input v-model="member.full_name" required class="form-input" />
               </div>
 
-              <div v-if="index === 0">
+              <div v-if="isHeadMember(member)">
                 <label class="form-label">Email <span class="text-red-600">*</span></label>
                 <input v-model="member.email" type="email" required class="form-input" />
-                <p class="mt-1 text-xs text-slate-500">Required for the head of family.</p>
+                <p class="mt-1.5 text-sm text-ink-muted">Required for the head of family.</p>
               </div>
               <div v-else>
                 <label class="form-label">Email <span class="font-normal text-slate-400">(optional)</span></label>
@@ -124,29 +147,29 @@
               <div>
                 <label class="form-label">
                   Contact number
-                  <span v-if="index !== 0" class="font-normal text-slate-400">(optional)</span>
+                  <span v-if="!isHeadMember(member)" class="font-normal text-slate-400">(optional)</span>
                 </label>
                 <input
                   v-model="member.contact_number"
                   type="tel"
                   inputmode="numeric"
-                  :placeholder="index === 0 ? '0917…' : ''"
+                  :placeholder="isHeadMember(member) ? '0917…' : ''"
                   class="form-input"
                 />
-                <p v-if="index === 0" class="mt-1 text-xs text-slate-500">
+                <p v-if="isHeadMember(member)" class="mt-1.5 text-sm text-ink-muted">
                   The head's number is used as the household's SMS contact.
                 </p>
               </div>
 
-              <div v-if="index === 0">
+              <div v-if="isHeadMember(member)">
                 <label class="form-label">Relationship</label>
-                <p class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
-                  Head of Family
+                <p class="rounded-md border border-line bg-surface px-3.5 py-3 text-base text-ink-secondary">
+                  Head of family
                 </p>
               </div>
               <div v-else>
                 <label class="form-label">Relationship</label>
-                <input v-model="member.relationship" placeholder="e.g. Spouse, Child, Parent" required class="form-input" />
+                <RelationshipSelect v-model="member.relationship" required />
               </div>
 
               <div>
@@ -175,19 +198,19 @@
             </div>
 
             <!-- Flags: read-only. They are the Barangay Healthworker's assessment. -->
-            <div class="mt-4 rounded-lg bg-slate-50 p-3">
-              <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Flags</p>
-              <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <div class="mt-4 rounded-md border border-line bg-surface p-3.5">
+              <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Flags</p>
+              <div class="mt-2 flex flex-wrap items-center gap-2">
                 <span
                   v-for="flag in derivedFlags(member)"
                   :key="flag.label"
-                  class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold"
-                  :class="flag.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200/70 text-slate-500'"
+                  class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
+                  :class="flag.active ? 'border-ok-line bg-ok-soft text-ok' : 'border-line bg-sunken text-ink-faint'"
                 >
                   {{ flag.active ? '✓' : '—' }} {{ flag.label }}
                 </span>
               </div>
-              <p class="mt-2 text-xs text-slate-500">
+              <p class="mt-2 text-sm leading-relaxed text-ink-muted">
                 Senior citizen and child follow from the birthday. PWD, pregnant and other flags are
                 assessed by the Barangay Healthworker — the Secretary cannot edit them.
               </p>
@@ -196,29 +219,31 @@
         </div>
       </section>
 
-      <p v-if="errorMessage" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{{ errorMessage }}</p>
+      <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
-      <div class="flex gap-3">
-        <button
-          type="submit"
-          :disabled="isSaving"
-          class="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
-        >
-          {{ isSaving ? 'Saving...' : isEditMode ? 'Save Changes' : 'Create Household' }}
-        </button>
-        <router-link to="/households" class="rounded-lg bg-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-300">
+      <div class="flex flex-wrap gap-3">
+        <AppButton type="submit" :disabled="isSaving" :loading="isSaving">
+          {{ isSaving ? 'Saving…' : isEditMode ? 'Save changes' : 'Create household' }}
+        </AppButton>
+        <AppButton variant="secondary" to="/households">
           Cancel
-        </router-link>
+        </AppButton>
       </div>
     </form>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as householdsApi from '@/services/householdsApi'
+import { confirmAction } from '@/services/confirm'
 import { calculateAge } from '@/services/age'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import RelationshipSelect from '@/components/households/RelationshipSelect.vue'
+import { isHeadRelationship } from '@/services/relationships'
 
 const NEW_PUROK = '__new__'
 
@@ -248,11 +273,50 @@ function newMember(relationship = '') {
 }
 
 const members = ref([newMember('Head of Family')])
+// The head of family is chosen from the household's own members, never typed.
+const headMemberKey = ref(members.value[0].key)
+const editMembers = ref([])
 const form = reactive({
   household_number: '',
   head_of_family: '',
   purok: '',
   total_members: 1,
+})
+
+const namedMembers = computed(() => members.value.filter((member) => (member.full_name || '').trim()))
+const headMember = computed(() => members.value.find((member) => member.key === headMemberKey.value) || null)
+
+function isHeadMember(member) {
+  return member.key === headMemberKey.value
+}
+
+// Keep the head selection pointing at a member that actually has a name.
+watch(
+  namedMembers,
+  (named) => {
+    if (!named.length) return
+    if (!named.some((member) => member.key === headMemberKey.value)) {
+      headMemberKey.value = named[0].key
+    }
+  },
+  { immediate: true },
+)
+
+// A member who stops being the head cannot keep the head label; the officer
+// re-enters their relationship with the dropdown.
+watch(headMemberKey, (nextKey, previousKey) => {
+  const previous = members.value.find((member) => member.key === previousKey)
+  if (previous && isHeadRelationship(previous.relationship)) previous.relationship = ''
+})
+
+// Edit mode: the head can be switched among the members already on record.
+const editHeadOptions = computed(() => {
+  const names = editMembers.value.map((member) => member.full_name).filter(Boolean)
+  const current = (form.head_of_family || '').trim()
+  if (current && !names.some((name) => name.toLowerCase() === current.toLowerCase())) {
+    names.unshift(current)
+  }
+  return names
 })
 
 // Create mode shows the real next number (from the API); edit mode shows the
@@ -273,13 +337,23 @@ const purokOptions = computed(() => {
 
 // Senior citizen and child are visible from the birthday; the rest wait for the
 // Barangay Healthworker's assessment.
+// An unknown birthday means an unknown age — never 0, or an emptied field would
+// wrongly light up the "Child" (or "Senior citizen") flag.
+function memberAge(member) {
+  const calculated = calculateAge(member.birth_date)
+  if (calculated !== null) return calculated
+  if (member.age === null || member.age === undefined || member.age === '') return null
+  const typed = Number(member.age)
+  return Number.isFinite(typed) ? typed : null
+}
+
 function derivedFlags(member) {
-  const age = Number(member.age ?? calculateAge(member.birth_date))
+  const age = memberAge(member)
   return [
-    { label: 'Senior citizen', active: Number.isFinite(age) && age >= 60 },
+    { label: 'Senior citizen', active: age !== null && age >= 60 },
     { label: 'PWD', active: false },
     { label: 'Pregnant', active: false },
-    { label: 'Child', active: Number.isFinite(age) && age < 18 },
+    { label: 'Child', active: age !== null && age < 18 },
   ]
 }
 
@@ -288,7 +362,10 @@ function addMember() {
 }
 
 function removeMember(index) {
-  members.value.splice(index, 1)
+  const [removed] = members.value.splice(index, 1)
+  if (removed && removed.key === headMemberKey.value) {
+    headMemberKey.value = members.value[0]?.key || ''
+  }
 }
 
 onMounted(async () => {
@@ -299,6 +376,12 @@ onMounted(async () => {
     const response = await householdsApi.getHousehold(route.params.id)
     Object.assign(form, response.data)
     purokChoice.value = response.data.purok || ''
+    editMembers.value = (response.data.members || []).filter((member) => !member.is_archived)
+    const currentHead = (response.data.head_of_family || '').trim().toLowerCase()
+    const headOnRecord = editMembers.value.find(
+      (member) => (member.full_name || '').trim().toLowerCase() === currentHead,
+    ) || editMembers.value.find((member) => isHeadRelationship(member.relationship))
+    form.head_of_family = headOnRecord?.full_name || response.data.head_of_family || ''
     return
   }
   if (puroks.value.length === 1) purokChoice.value = puroks.value[0]
@@ -317,6 +400,16 @@ async function handleSubmit() {
     return
   }
 
+  const confirmed = await confirmAction({
+    title: isEditMode.value ? 'Save household changes?' : 'Create this household?',
+    message: isEditMode.value
+      ? 'The household record will be updated with these changes.'
+      : 'This household and its listed members will be added to the barangay records.',
+    confirmLabel: isEditMode.value ? 'Save changes' : 'Create household',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
+
   isSaving.value = true
   errorMessage.value = ''
   try {
@@ -329,16 +422,26 @@ async function handleSubmit() {
       return
     }
 
-    // The head's relationship is always "Head of Family" — it is not an input.
-    // Contact numbers live on each member now; the household inherits the head's.
+    // The head is the member chosen in the dropdown; it is submitted first so
+    // the server keeps its "members[0] is the head" contract, and its
+    // relationship is always "Head of Family".
+    const head = headMember.value
+    if (!head || !(head.full_name || '').trim()) {
+      isSaving.value = false
+      errorMessage.value = 'Choose the head of family from the household members.'
+      return
+    }
+    const orderedMembers = [head, ...members.value.filter((member) => member.key !== head.key)]
+
     const payload = {
       purok,
-      head_of_family: members.value[0].full_name,
-      members: members.value.map(({ key, ...member }, index) => ({
+      head_of_family: head.full_name.trim(),
+      members: orderedMembers.map(({ key, ...member }) => ({
         ...member,
+        full_name: (member.full_name || '').trim(),
         email: (member.email || '').trim() || null,
         contact_number: (member.contact_number || '').trim() || null,
-        relationship: index === 0 ? 'Head of Family' : member.relationship,
+        relationship: member.key === head.key ? 'Head of Family' : member.relationship,
       })),
     }
     const response = await householdsApi.createHousehold(payload)
@@ -357,6 +460,13 @@ async function handleSubmit() {
 </script>
 
 <style scoped>
-.form-label { @apply mb-1 block text-sm font-medium text-slate-700; }
-.form-input { @apply w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100; }
+.form-label {
+  @apply mb-1.5 block text-sm font-semibold text-ink-secondary;
+}
+.form-input {
+  @apply h-12 w-full rounded-md border border-line-strong bg-surface px-3.5 text-base text-ink transition-colors placeholder:text-ink-faint focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)];
+}
+.form-input.is-readonly {
+  @apply bg-sunken text-ink-secondary;
+}
 </style>

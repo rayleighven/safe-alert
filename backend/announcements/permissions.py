@@ -18,12 +18,15 @@ class AnnouncementPermission(BasePermission):
     - BDRRMC Chairperson: can publish and edit announcements in their own
       barangay — announcing is part of chairing the barangay DRRM committee.
       Archiving stays with the Secretary.
-    - MDRRMO Officer: full CRUD, across both barangays — since their account
-      isn't tied to a single barangay, they pick one explicitly per
-      announcement (see AnnouncementViewSet._resolve_announcement_barangay).
+    - MDRRMO Officer: full CRUD; may target one barangay or publish a
+      municipality-wide announcement (barangay=None) for every barangay.
+    - Barangay staff: see their own barangay's announcements plus
+      municipality-wide announcements, but may only change their own
+      barangay's records.
     - Kagawad/Tanod, Healthworker: read-only — see both public and non-public
       announcements.
-    - Resident: read-only, PUBLIC announcements only, own barangay (queryset-scoped).
+    - Resident: read-only, PUBLIC announcements only, own barangay and
+      municipality-wide announcements (queryset-scoped).
     """
 
     PUBLISH_ACTIONS = {'create', 'update', 'partial_update'}
@@ -36,6 +39,15 @@ class AnnouncementPermission(BasePermission):
         if request.user.role == UserRole.BDRRMC_CHAIRPERSON:
             return getattr(view, 'action', None) in self.PUBLISH_ACTIONS
         return request.user.role in [UserRole.BARANGAY_SECRETARY, UserRole.MDRRMO_OFFICER]
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in SAFE_METHODS:
+            return True
+        # A municipality-wide announcement (barangay is None) may only be
+        # changed by the MDRRMO Officer. Barangay staff see it read-only.
+        if request.user.role == UserRole.MDRRMO_OFFICER:
+            return True
+        return obj.barangay_id == request.user.barangay_id
 
 
 class SMSNotificationPermission(BasePermission):

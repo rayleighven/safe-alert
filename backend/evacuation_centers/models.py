@@ -56,6 +56,9 @@ class EvacuationCenter(models.Model):
             models.CheckConstraint(condition=models.Q(capacity__gte=0), name='centers_capacity_non_negative'),
             models.CheckConstraint(condition=models.Q(current_occupancy__gte=0), name='centers_occupancy_non_negative'),
         ]
+        indexes = [
+            models.Index(fields=['barangay', 'is_archived', 'status'], name='center_bar_active_stat_idx'),
+        ]
 
     def __str__(self):
         return self.name
@@ -78,6 +81,10 @@ class EvacuationRecord(models.Model):
         db_table = 'evacuation_records'
         constraints = [
             models.CheckConstraint(condition=models.Q(entry_status__in=EntryStatus.values), name='evac_records_entry_status_valid'),
+        ]
+        indexes = [
+            models.Index(fields=['center', 'entry_status', '-entered_at'], name='rec_center_stat_time_idx'),
+            models.Index(fields=['household', 'disaster'], name='rec_hh_disaster_idx'),
         ]
 
     def __str__(self):

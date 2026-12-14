@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,21 +12,15 @@ from core.utils import write_audit_log
 from accounts.permissions import IsBarangaySecretary
 from households.models import Household
 
+from .dispatch import SEMAPHORE_STATUS_MAP, broadcast_status
 from .models import Announcement, SMSLog, SMSNotification
 from .permissions import AnnouncementPermission, SMSNotificationPermission
-from .serializers import AnnouncementSerializer, SMSNotificationSerializer
+from .serializers import (
+    AnnouncementSerializer,
+    SMSNotificationListSerializer,
+    SMSNotificationSerializer,
+)
 from .sms_gateway import send_sms
-
-# Maps Semaphore's own status vocabulary (+ our synthetic 'Simulated') onto
-# the app's DeliveryStatus choices.
-SEMAPHORE_STATUS_MAP = {
-    'Sent': DeliveryStatus.DELIVERED,
-    'Queued': DeliveryStatus.PENDING,
-    'Pending': DeliveryStatus.PENDING,
-    'Failed': DeliveryStatus.FAILED,
-    'Refunded': DeliveryStatus.FAILED,
-    'Simulated': DeliveryStatus.SIMULATED,
-}
 
 # RecipientType values ('High Priority'/'Medium'/'Low') map to
 # Household.evacuation_priority values ('High'/'Medium'/'Low') — different
@@ -36,23 +31,6 @@ RECIPIENT_TYPE_TO_PRIORITY = {
     'Medium': 'Medium',
     'Low': 'Low',
 }
-
-
-def _broadcast_status(total, sent, failed):
-    """Keep a broadcast pending while the gateway still has unresolved recipients."""
-    if total == 0:
-        return SMSStatus.FAILED
-
-    pending = max(total - sent - failed, 0)
-    if pending == total:
-        return SMSStatus.PENDING
-    if sent == total:
-        return SMSStatus.SENT
-    if sent > 0:
-        return SMSStatus.PARTIALLY_SENT
-    if failed == total:
-        return SMSStatus.FAILED
-    return SMSStatus.PARTIALLY_SENT
 
 
 class AnnouncementViewSet(viewsets.ModelViewSet):
@@ -66,7 +44,12 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def archived(self, request):
-        announcements = Announcement.objects.filter(is_archived=True, barangay=request.user.barangay).order_by('-created_at')
+        announcements = (
+            Announcement.objects.filter(is_archived=True, barangay=request.user.barangay)
+            .select_related('barangay', 'posted_by')
+            .prefetch_related('categories')
+            .order_by('-created_at')
+        )
         return Response(self.get_serializer(announcements, many=True).data)
 
     @action(detail=True, methods=['post'])
@@ -80,9 +63,14 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Announcement.objects.filter(is_archived=False).order_by('-created_at')
+        qs = (
+            Announcement.objects.filter(is_archived=False)
+            .select_related('barangay', 'posted_by')
+            .prefetch_related('categories')
+            .order_by('-created_at')
+        )
         if user.role != UserRole.MDRRMO_OFFICER:
-            qs = qs.filter(barangay=user.barangay)
+            qs = qs.filter(Q(barangay=user.barangay) | Q(barangay__isnull=True))
         if user.role == UserRole.RESIDENT:
             now = timezone.now()
             qs = qs.filter(is_public=True).filter(
@@ -94,22 +82,22 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     def _resolve_announcement_barangay(self, serializer):
         """
         barangay is server-set from the requester for every role except the
-        MDRRMO Officer, whose own `.barangay` is intentionally None (they're
-        municipal-level, spanning both barangays — same as every other
-        MDRRMO read-access in this app) — they must explicitly pick which
-        barangay the announcement belongs to. The submitted value is already
-        constrained to a real Barangay row by the serializer field's own
-        queryset (Barangay.objects.all()) — the same unrestricted "both
-        barangays" scope MDRRMO already has everywhere else; there's no
-        narrower per-user barangay-assignment table in this schema to check
-        against.
+        MDRRMO Officer. The MDRRMO account is municipal-level (``barangay`` is
+        None); they may explicitly choose one barangay or send null/omit it to
+        publish to all barangays.
         """
         user = self.request.user
         if user.role == UserRole.MDRRMO_OFFICER:
-            barangay = serializer.validated_data.get('barangay')
-            if barangay is None:
-                raise ValidationError({'barangay': 'Select the barangay this announcement belongs to.'})
-            return barangay
+            # Multipart forms cannot carry a literal null; the frontend sends
+            # this flag instead when an image is attached and "All Barangays"
+            # is selected.
+            if str(self.request.data.get('all_barangays', '')).lower() in {'1', 'true', 'yes'}:
+                return None
+            if 'barangay' in serializer.validated_data:
+                return serializer.validated_data['barangay']
+            # A PATCH that only changes the title/body must not silently move a
+            # barangay-specific announcement to "All Barangays".
+            return serializer.instance.barangay if serializer.instance else None
         return user.barangay
 
     def perform_create(self, serializer):
@@ -158,10 +146,21 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = SMSNotification.objects.filter(is_archived=False).order_by('-created_at')
+        qs = (
+            SMSNotification.objects.filter(is_archived=False)
+            .select_related('barangay', 'initiated_by')
+            .order_by('-created_at')
+        )
+        if self.action == 'retrieve':
+            qs = qs.prefetch_related('logs')
         if user.role == UserRole.MDRRMO_OFFICER:
             return qs
         return qs.filter(barangay=user.barangay)
+
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return SMSNotificationListSerializer
+        return SMSNotificationSerializer
 
     def _resolve_recipients(self, recipient_type, household_ids, barangay):
         """Households in this barangay that can actually be texted."""
@@ -218,7 +217,7 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
         sms_notification.total_recipients = total
         sms_notification.sent_count = sent_count
         sms_notification.failed_count = failed_count
-        sms_notification.status = _broadcast_status(total, sent_count, failed_count)
+        sms_notification.status = broadcast_status(total, sent_count, failed_count)
         sms_notification.sent_at = timezone.now()
         sms_notification.save()
 
@@ -247,6 +246,32 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
             recipient_type=data['recipient_type'],
             initiated_by=request.user,
         )
+
+        if settings.SMS_ASYNC:
+            # Queue one pending log per recipient and return immediately; a
+            # worker (`manage.py dispatch_sms_queue`) owns the slow gateway
+            # calls. This keeps long broadcasts out of the request worker.
+            SMSLog.objects.bulk_create([
+                SMSLog(
+                    sms=sms_notification,
+                    household=household,
+                    contact_number=household.contact_number,
+                    delivery_status=DeliveryStatus.PENDING,
+                )
+                for household in recipients
+            ], batch_size=500)
+            sms_notification.total_recipients = len(recipients)
+            sms_notification.status = SMSStatus.PENDING
+            sms_notification.save(update_fields=['total_recipients', 'status', 'updated_at'])
+            write_audit_log(
+                user=request.user, action=AuditAction.CREATE,
+                table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
+            )
+            return Response(
+                SMSNotificationListSerializer(sms_notification).data,
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         self._dispatch(sms_notification, recipients)
 
         write_audit_log(
@@ -255,6 +280,6 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
         )
 
         return Response(
-            SMSNotificationSerializer(sms_notification).data,
+            SMSNotificationListSerializer(sms_notification).data,
             status=status.HTTP_201_CREATED,
         )

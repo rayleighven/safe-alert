@@ -63,6 +63,14 @@ class EmergencyContact(TimeStampedModel, ArchivableModel):
 
 class Disaster(models.Model):
     disaster_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    barangay = models.ForeignKey(
+        Barangay,
+        on_delete=models.PROTECT,
+        related_name='disasters',
+        null=True,
+        blank=True,
+        help_text='Null means a municipality-wide disaster managed by the MDRRMO Officer.',
+    )
     type = models.CharField(max_length=20, choices=DisasterType.choices)
     name = models.CharField(max_length=255)
     status = models.CharField(max_length=20, choices=DisasterStatus.choices, default=DisasterStatus.ONGOING)

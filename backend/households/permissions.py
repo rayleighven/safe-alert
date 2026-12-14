@@ -91,6 +91,8 @@ class VulnerabilityIndicatorPermission(BasePermission):
             return True
 
         if request.user.role == UserRole.BARANGAY_HEALTHWORKER:
-            return obj.household.purok == request.user.assigned_purok
+            assigned = (request.user.assigned_purok or '').strip().casefold()
+            household_purok = (obj.household.purok or '').strip().casefold()
+            return bool(assigned and assigned == household_purok)
 
         return True

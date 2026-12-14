@@ -1,14 +1,14 @@
 <template>
-  <div class="flex items-center gap-2.5 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-blue-950" aria-label="Current date and time in Baclayon, Philippines">
-    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-700" aria-hidden="true">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+  <div class="flex items-center gap-2.5" aria-label="Current date and time in Baclayon, Philippines">
+    <span class="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-sunken text-ink-muted sm:flex" aria-hidden="true">
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
         <circle cx="12" cy="12" r="9" />
         <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2" />
       </svg>
     </span>
     <span class="min-w-0 leading-tight" aria-live="off">
-      <span class="block truncate text-xs font-medium text-blue-800">{{ date }}</span>
-      <time class="mt-0.5 block text-sm font-bold tabular-nums tracking-wide text-slate-900">{{ time }}</time>
+      <span class="block truncate text-xs font-medium text-ink-faint">{{ date }}</span>
+      <time class="block text-sm font-semibold tabular-nums tracking-tight text-ink">{{ time }}</time>
     </span>
   </div>
 </template>

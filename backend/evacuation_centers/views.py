@@ -1,5 +1,6 @@
 import uuid
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.utils import timezone
@@ -35,7 +36,11 @@ class EvacuationCenterViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def archived(self, request):
-        centers = EvacuationCenter.objects.filter(is_archived=True, barangay=request.user.barangay).order_by('name')
+        centers = (
+            EvacuationCenter.objects.filter(is_archived=True, barangay=request.user.barangay)
+            .select_related('barangay', 'contact_person_account', 'managed_by')
+            .order_by('name')
+        )
         return Response(self.get_serializer(centers, many=True).data)
 
     @action(detail=True, methods=['post'])
@@ -72,7 +77,11 @@ class EvacuationCenterViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = EvacuationCenter.objects.filter(is_archived=False).order_by('name')
+        qs = (
+            EvacuationCenter.objects.filter(is_archived=False)
+            .select_related('barangay', 'contact_person_account', 'managed_by')
+            .order_by('name')
+        )
         if user.role == UserRole.MDRRMO_OFFICER:
             # The MDRRMO Officer covers both barangays; the list asks which one
             # to open before showing any centers.
@@ -135,16 +144,31 @@ class EvacuationCenterViewSet(viewsets.ModelViewSet):
 
 class DisasterViewSet(viewsets.ModelViewSet):
     """
-    Not part of the original phase list by name, but EvacuationRecord is
-    meaningless without it, and the model already exists from Phase 1 —
-    included here as a minimal supporting module. Flagged for Dawn's review.
+    Disaster declarations for evacuation check-ins.
+
+    Municipality-wide disasters (``barangay=None``) are managed exclusively by
+    the MDRRMO Officer; barangay officials may declare and resolve disasters
+    only within their own barangay so one barangay cannot disrupt another's
+    ongoing operations. Deletion via API is disabled.
     """
     serializer_class = DisasterSerializer
     permission_classes = [DisasterPermission]
-    queryset = Disaster.objects.all().order_by('-declared_at')
+    http_method_names = ['get', 'post', 'put', 'patch', 'head', 'options']
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = Disaster.objects.select_related('barangay').order_by('-declared_at')
+        if user.role == UserRole.MDRRMO_OFFICER:
+            return qs
+        if not user.barangay_id:
+            return qs.filter(barangay__isnull=True)
+        return qs.filter(Q(barangay=user.barangay) | Q(barangay__isnull=True))
 
     def perform_create(self, serializer):
-        instance = serializer.save()
+        if self.request.user.role == UserRole.MDRRMO_OFFICER:
+            instance = serializer.save()
+        else:
+            instance = serializer.save(barangay=self.request.user.barangay)
         write_audit_log(
             user=self.request.user, action=AuditAction.CREATE,
             table_affected='disasters', record_id=instance.disaster_id, request=self.request,
@@ -157,6 +181,12 @@ class DisasterViewSet(viewsets.ModelViewSet):
             table_affected='disasters', record_id=instance.disaster_id, request=self.request,
         )
 
+    def destroy(self, request, *args, **kwargs):
+        return Response(
+            {'detail': 'Disasters cannot be deleted; mark them Resolved instead.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
 
 class EvacuationRecordViewSet(viewsets.ModelViewSet):
     """Households checking in/out of a center during an active disaster."""
@@ -165,10 +195,37 @@ class EvacuationRecordViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = EvacuationRecord.objects.all().order_by('-entered_at')
+        qs = (
+            EvacuationRecord.objects.all()
+            .select_related(
+                'center', 'center__barangay',
+                'household', 'household__barangay',
+                'disaster',
+            )
+            .order_by('-entered_at')
+        )
         if user.role == UserRole.MDRRMO_OFFICER:
-            return qs
-        return qs.filter(center__barangay=user.barangay)
+            qs = qs
+        elif not user.barangay_id:
+            return qs.none()
+        else:
+            qs = qs.filter(center__barangay=user.barangay, household__barangay=user.barangay)
+
+        # The center detail page only needs the roster for one center; without
+        # this filter it used to download every record in the barangay.
+        center_id = self.request.query_params.get('center')
+        if center_id:
+            try:
+                qs = qs.filter(center_id=uuid.UUID(str(center_id)))
+            except (TypeError, ValueError, AttributeError):
+                raise ValidationError({'center': ['That is not a valid center id.']})
+        disaster_id = self.request.query_params.get('disaster')
+        if disaster_id:
+            try:
+                qs = qs.filter(disaster_id=uuid.UUID(str(disaster_id)))
+            except (TypeError, ValueError, AttributeError):
+                raise ValidationError({'disaster': ['That is not a valid disaster id.']})
+        return qs
 
     def _apply_occupancy_changes(self, deltas):
         """Lock affected centers and apply check-in/departure deltas atomically."""

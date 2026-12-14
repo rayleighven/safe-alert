@@ -11,8 +11,8 @@ class BarangayAdmin(admin.ModelAdmin):
 
 @admin.register(Disaster)
 class DisasterAdmin(admin.ModelAdmin):
-    list_display = ('name', 'type', 'status', 'declared_at', 'resolved_at')
-    list_filter = ('type', 'status')
+    list_display = ('name', 'type', 'barangay', 'status', 'declared_at', 'resolved_at')
+    list_filter = ('type', 'status', 'barangay')
     search_fields = ('name',)
 
 

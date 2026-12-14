@@ -1,5 +1,6 @@
 import shutil
 import tempfile
+import uuid
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -14,7 +15,7 @@ from core.choices import UserRole, UserStatus
 from core.models import Barangay, Disaster
 from households.models import Household
 
-from .models import EvacuationCenter
+from .models import EvacuationCenter, EvacuationRecord
 
 from .serializers import EvacuationCenterSerializer
 
@@ -189,8 +190,8 @@ class EvacuationCenterBarangayScopingTests(TestCase):
     def _names(self, user, params=None):
         self.client.force_authenticate(user)
         response = self.client.get(reverse('evacuation-center-list'), params or {})
-        rows = response.json()
-        return response, [row['name'] for row in rows] if isinstance(rows, list) else []
+        rows = response.json().get('results', []) if isinstance(response.json(), dict) else response.json()
+        return response, [row['name'] for row in rows]
 
     def test_mdrrmo_can_scope_centers_to_one_barangay(self):
         response, names = self._names(self.mdrrmo, {'barangay': str(self.cambanac.barangay_id)})
@@ -367,7 +368,6 @@ class EvacuationRecordIntegrityTests(TestCase):
         self.assertEqual(response.status_code, 201, response.json())
         self.center.refresh_from_db()
         self.assertEqual(self.center.current_occupancy, 1)
-
         response = self.client.patch(
             reverse('evacuation-record-detail', args=[response.json()['record_id']]),
             {'entry_status': 'Departed'},
@@ -377,6 +377,52 @@ class EvacuationRecordIntegrityTests(TestCase):
         self.center.refresh_from_db()
         self.assertEqual(self.center.current_occupancy, 0)
         self.assertIsNotNone(response.json()['discharged_at'])
+
+    def _role_user(self, username, role):
+        return User.objects.create_user(
+            username=username,
+            password='Correct-Horse-Battery-Staple-123!',
+            role=role,
+            barangay=self.barangay,
+            status=UserStatus.ACTIVE,
+            assigned_purok='Purok 1',
+        )
+
+    def test_kagawad_can_declare_a_disaster_for_check_in(self):
+        self.client.force_authenticate(self._role_user('evac_kagawad', UserRole.BARANGAY_KAGAWAD_TANOD))
+
+        response = self.client.post(
+            reverse('disaster-list'),
+            {'name': 'Typhoon Odette', 'type': 'Storm Surge', 'status': 'Ongoing'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.json())
+        disaster = Disaster.objects.get(disaster_id=response.json()['disaster_id'])
+        self.assertEqual(disaster.name, 'Typhoon Odette')
+        self.assertEqual(disaster.status, 'Ongoing')
+
+    def test_healthworker_cannot_declare_a_disaster(self):
+        self.client.force_authenticate(self._role_user('evac_bhw', UserRole.BARANGAY_HEALTHWORKER))
+
+        response = self.client.post(
+            reverse('disaster-list'),
+            {'name': 'Unauthorized', 'type': 'Flood', 'status': 'Ongoing'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_kagawad_cannot_resolve_an_existing_disaster(self):
+        self.client.force_authenticate(self._role_user('evac_kagawad_resolve', UserRole.BARANGAY_KAGAWAD_TANOD))
+
+        response = self.client.patch(
+            reverse('disaster-detail', args=[self.disaster.disaster_id]),
+            {'status': 'Resolved'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403)
 
     def test_check_in_rejects_household_from_another_barangay(self):
         response = self.client.post(
@@ -575,3 +621,266 @@ class EvacuationCenterMapPinTests(TestCase):
         self.assertEqual(bad_longitude.status_code, 400)
         self.assertIn('longitude', bad_longitude.json())
 
+
+class CrossBarangayEvacuationAndDisasterAuthorizationTests(TestCase):
+    """Cross-barangay evacuation records and global Disaster protection."""
+
+    def setUp(self):
+        self.cambanac = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol', contact_number='09171110001',
+        )
+        self.poblacion = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol', contact_number='09171110002',
+        )
+        self.cambanac_secretary = User.objects.create_user(
+            username='cb_sec', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.cambanac, status=UserStatus.ACTIVE,
+        )
+        self.cambanac_chair = User.objects.create_user(
+            username='cb_chair', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BDRRMC_CHAIRPERSON, barangay=self.cambanac, status=UserStatus.ACTIVE,
+        )
+        self.cambanac_kagawad = User.objects.create_user(
+            username='cb_kag', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_KAGAWAD_TANOD, barangay=self.cambanac, status=UserStatus.ACTIVE,
+        )
+        self.poblacion_secretary = User.objects.create_user(
+            username='pb_sec', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.poblacion, status=UserStatus.ACTIVE,
+        )
+        self.mdrrmo = User.objects.create_user(
+            username='mdrrmo_dis', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.MDRRMO_OFFICER, barangay=None, status=UserStatus.ACTIVE,
+        )
+
+        self.cb_household = Household.objects.create(
+            barangay=self.cambanac, household_number='HH-CB-001',
+            head_of_family='Cambanac Head', contact_number='09170001111',
+            address='Purok 1', purok='Purok 1', total_members=2, encoded_by=self.cambanac_secretary,
+        )
+        self.pb_household = Household.objects.create(
+            barangay=self.poblacion, household_number='HH-PB-001',
+            head_of_family='Poblacion Head', contact_number='09170002222',
+            address='Purok 2', purok='Purok 2', total_members=2, encoded_by=self.poblacion_secretary,
+        )
+        self.cb_center = EvacuationCenter.objects.create(
+            barangay=self.cambanac, name='Cambanac Hall', address='Purok 1',
+            capacity=10, current_occupancy=0, status='Active', managed_by=self.cambanac_secretary,
+        )
+        self.pb_center = EvacuationCenter.objects.create(
+            barangay=self.poblacion, name='Poblacion Hall', address='Purok 2',
+            capacity=10, current_occupancy=0, status='Active', managed_by=self.poblacion_secretary,
+        )
+        self.global_disaster = Disaster.objects.create(
+            barangay=None, type='Flood', name='Municipal Flood', status='Ongoing',
+        )
+        self.cb_disaster = Disaster.objects.create(
+            barangay=self.cambanac, type='Landslide', name='Cambanac Slide', status='Ongoing',
+        )
+        self.pb_disaster = Disaster.objects.create(
+            barangay=self.poblacion, type='Fire', name='Poblacion Fire', status='Ongoing',
+        )
+        self.client = APIClient()
+
+    def _record_payload(self, center, household, disaster):
+        return {
+            'center': str(center.center_id if hasattr(center, 'center_id') else center),
+            'household': str(household.household_id if hasattr(household, 'household_id') else household),
+            'disaster': str(disaster.disaster_id if hasattr(disaster, 'disaster_id') else disaster),
+            'entered_at': timezone.now().isoformat(),
+        }
+
+    def test_cannot_create_record_with_other_barangay_center_and_other_barangay_household(self):
+        self.client.force_authenticate(self.cambanac_secretary)
+        response = self.client.post(
+            reverse('evacuation-record-list'),
+            self._record_payload(self.pb_center, self.pb_household, self.global_disaster),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.pb_center.refresh_from_db()
+        self.assertEqual(self.pb_center.current_occupancy, 0)
+        self.assertEqual(EvacuationRecord.objects.count(), 0)
+
+    def test_cannot_create_record_with_other_barangay_center_and_own_household(self):
+        self.client.force_authenticate(self.cambanac_kagawad)
+        response = self.client.post(
+            reverse('evacuation-record-list'),
+            self._record_payload(self.pb_center, self.cb_household, self.global_disaster),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.pb_center.refresh_from_db()
+        self.assertEqual(self.pb_center.current_occupancy, 0)
+
+    def test_cannot_create_record_with_other_barangay_disaster(self):
+        self.client.force_authenticate(self.cambanac_secretary)
+        response = self.client.post(
+            reverse('evacuation-record-list'),
+            self._record_payload(self.cb_center, self.cb_household, self.pb_disaster),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('disaster', response.json())
+        self.cb_center.refresh_from_db()
+        self.assertEqual(self.cb_center.current_occupancy, 0)
+
+    def test_guessed_uuids_for_evacuation_record_are_rejected(self):
+        self.client.force_authenticate(self.cambanac_secretary)
+        response = self.client.post(
+            reverse('evacuation-record-list'),
+            self._record_payload(uuid.uuid4(), uuid.uuid4(), uuid.uuid4()),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_cannot_modify_or_move_record_to_other_barangay(self):
+        pb_record = EvacuationRecord.objects.create(
+            disaster=self.global_disaster, center=self.pb_center, household=self.pb_household,
+            entered_at=timezone.now(),
+        )
+        cb_record = EvacuationRecord.objects.create(
+            disaster=self.global_disaster, center=self.cb_center, household=self.cb_household,
+            entered_at=timezone.now(),
+        )
+        self.cb_center.current_occupancy = 1
+        self.cb_center.save(update_fields=['current_occupancy'])
+
+        self.client.force_authenticate(self.cambanac_secretary)
+        # Direct access to another barangay's record UUID is blocked.
+        self.assertEqual(
+            self.client.patch(
+                reverse('evacuation-record-detail', args=[pb_record.record_id]),
+                {'entry_status': 'Departed'},
+                format='json',
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.delete(reverse('evacuation-record-detail', args=[pb_record.record_id])).status_code,
+            404,
+        )
+
+        # Updating own record to point into another barangay is blocked.
+        move_attempt = self.client.patch(
+            reverse('evacuation-record-detail', args=[cb_record.record_id]),
+            {
+                'center': str(self.pb_center.center_id),
+                'household': str(self.pb_household.household_id),
+            },
+            format='json',
+        )
+        self.assertEqual(move_attempt.status_code, 400)
+        self.cb_center.refresh_from_db()
+        self.pb_center.refresh_from_db()
+        self.assertEqual(self.cb_center.current_occupancy, 1)
+        self.assertEqual(self.pb_center.current_occupancy, 0)
+
+        # Moving own record onto another barangay's disaster is also blocked.
+        disaster_swap = self.client.patch(
+            reverse('evacuation-record-detail', args=[cb_record.record_id]),
+            {'disaster': str(self.pb_disaster.disaster_id)},
+            format='json',
+        )
+        self.assertEqual(disaster_swap.status_code, 400)
+
+    def test_barangay_official_cannot_create_global_or_other_barangay_disaster(self):
+        self.client.force_authenticate(self.cambanac_secretary)
+
+        other = self.client.post(
+            reverse('disaster-list'),
+            {'name': 'Tampered', 'type': 'Flood', 'barangay': str(self.poblacion.barangay_id)},
+            format='json',
+        )
+        self.assertEqual(other.status_code, 400)
+
+        null_attempt = self.client.post(
+            reverse('disaster-list'),
+            {'name': 'Global Attempt', 'type': 'Flood', 'barangay': None},
+            format='json',
+        )
+        self.assertEqual(null_attempt.status_code, 400)
+
+        own = self.client.post(
+            reverse('disaster-list'),
+            {'name': 'Local Storm', 'type': 'Flood'},
+            format='json',
+        )
+        self.assertEqual(own.status_code, 201, own.json())
+        self.assertEqual(own.json()['barangay'], str(self.cambanac.barangay_id))
+
+    def test_barangay_official_cannot_update_resolve_or_delete_global_or_other_disaster(self):
+        for actor in (self.cambanac_secretary, self.cambanac_chair):
+            self.client.force_authenticate(actor)
+            # Global disaster cannot be resolved or modified by barangay staff.
+            self.assertEqual(
+                self.client.patch(
+                    reverse('disaster-detail', args=[self.global_disaster.disaster_id]),
+                    {'status': 'Resolved'},
+                    format='json',
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.delete(
+                    reverse('disaster-detail', args=[self.global_disaster.disaster_id]),
+                ).status_code,
+                403,
+            )
+            # Other barangay's disaster is invisible and unmodifiable.
+            self.assertEqual(
+                self.client.get(
+                    reverse('disaster-detail', args=[self.pb_disaster.disaster_id]),
+                ).status_code,
+                404,
+            )
+            self.assertEqual(
+                self.client.patch(
+                    reverse('disaster-detail', args=[self.pb_disaster.disaster_id]),
+                    {'status': 'Resolved'},
+                    format='json',
+                ).status_code,
+                404,
+            )
+
+        self.global_disaster.refresh_from_db()
+        self.pb_disaster.refresh_from_db()
+        self.assertEqual(self.global_disaster.status, 'Ongoing')
+        self.assertEqual(self.pb_disaster.status, 'Ongoing')
+
+    def test_barangay_chair_can_resolve_own_disaster_and_mdrrmo_manages_global(self):
+        self.client.force_authenticate(self.cambanac_chair)
+        own_resolve = self.client.patch(
+            reverse('disaster-detail', args=[self.cb_disaster.disaster_id]),
+            {'status': 'Resolved'},
+            format='json',
+        )
+        self.assertEqual(own_resolve.status_code, 200, own_resolve.json())
+        self.cb_disaster.refresh_from_db()
+        self.assertEqual(self.cb_disaster.status, 'Resolved')
+        self.assertIsNotNone(self.cb_disaster.resolved_at)
+
+        self.client.force_authenticate(self.mdrrmo)
+        global_create = self.client.post(
+            reverse('disaster-list'),
+            {'name': 'Municipal Typhoon', 'type': 'Storm Surge'},
+            format='json',
+        )
+        self.assertEqual(global_create.status_code, 201, global_create.json())
+        self.assertIsNone(global_create.json()['barangay'])
+
+        global_resolve = self.client.patch(
+            reverse('disaster-detail', args=[self.global_disaster.disaster_id]),
+            {'status': 'Resolved'},
+            format='json',
+        )
+        self.assertEqual(global_resolve.status_code, 200, global_resolve.json())
+
+        # Hard-delete stays disabled even for MDRRMO.
+        self.assertEqual(
+            self.client.delete(
+                reverse('disaster-detail', args=[self.global_disaster.disaster_id]),
+            ).status_code,
+            403,
+        )
+        self.assertTrue(Disaster.objects.filter(pk=self.global_disaster.disaster_id).exists())

@@ -109,18 +109,54 @@ class EvacuationCenterSerializer(StrictModelSerializer):
 class DisasterSerializer(StrictModelSerializer):
     class Meta:
         model = Disaster
-        fields = ['disaster_id', 'type', 'name', 'status', 'declared_at', 'resolved_at']
+        fields = ['disaster_id', 'barangay', 'type', 'name', 'status', 'declared_at', 'resolved_at']
         read_only_fields = ['disaster_id', 'declared_at']
+        extra_kwargs = {'barangay': {'required': False, 'allow_null': True}}
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+
+        if user and user.is_authenticated and user.role != UserRole.MDRRMO_OFFICER:
+            if not user.barangay_id:
+                raise serializers.ValidationError('Your account has no barangay assignment.')
+            if 'barangay' in attrs:
+                requested_barangay = attrs['barangay']
+                if requested_barangay is None or requested_barangay.barangay_id != user.barangay_id:
+                    raise serializers.ValidationError({
+                        'barangay': 'You can only declare or modify disasters for your own barangay.',
+                    })
+            if self.instance is None:
+                attrs['barangay'] = user.barangay
+            if self.instance is None and user.role == UserRole.BARANGAY_KAGAWAD_TANOD:
+                if attrs.get('status', DisasterStatus.ONGOING) != DisasterStatus.ONGOING or attrs.get('resolved_at'):
+                    raise serializers.ValidationError({
+                        'status': 'Barangay Kagawad/Tanod may only declare an ongoing disaster.',
+                    })
+                attrs['status'] = DisasterStatus.ONGOING
+
+        new_status = attrs.get('status', getattr(self.instance, 'status', DisasterStatus.ONGOING))
+        if new_status == DisasterStatus.RESOLVED:
+            attrs.setdefault('resolved_at', getattr(self.instance, 'resolved_at', None) or timezone.now())
+        elif 'status' in attrs and new_status == DisasterStatus.ONGOING:
+            attrs['resolved_at'] = None
+        return attrs
 
 
 class EvacuationRecordSerializer(StrictModelSerializer):
+    household_label = serializers.SerializerMethodField()
+
     class Meta:
         model = EvacuationRecord
         fields = [
-            'record_id', 'disaster', 'center', 'household', 'entry_status', 'entered_at',
+            'record_id', 'disaster', 'center', 'household', 'household_label',
+            'entry_status', 'entered_at',
             'has_water', 'has_electricity', 'has_medical', 'has_food', 'discharged_at',
         ]
-        read_only_fields = ['record_id']
+        read_only_fields = ['record_id', 'household_label']
+
+    def get_household_label(self, obj):
+        return f'{obj.household.household_number} - {obj.household.head_of_family}'
 
     def validate(self, attrs):
         center = attrs.get('center', getattr(self.instance, 'center', None))
@@ -130,11 +166,44 @@ class EvacuationRecordSerializer(StrictModelSerializer):
             'entry_status',
             getattr(self.instance, 'entry_status', EntryStatus.CHECKED_IN),
         )
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+
+        if center and center.is_archived:
+            raise serializers.ValidationError({
+                'center': 'Archived evacuation centers cannot be used for evacuation records.',
+            })
+
+        if household and household.is_archived:
+            raise serializers.ValidationError({
+                'household': 'Archived households cannot be used for evacuation records.',
+            })
 
         if center and household and center.barangay_id != household.barangay_id:
             raise serializers.ValidationError({
                 'household': 'The household and evacuation center must belong to the same barangay.'
             })
+
+        if disaster and disaster.barangay_id is not None and center and disaster.barangay_id != center.barangay_id:
+            raise serializers.ValidationError({
+                'disaster': 'The disaster belongs to a different barangay from the evacuation center.'
+            })
+
+        if user and user.is_authenticated and user.role != UserRole.MDRRMO_OFFICER:
+            if not user.barangay_id:
+                raise serializers.ValidationError('Your account has no barangay assignment.')
+            if center and center.barangay_id != user.barangay_id:
+                raise serializers.ValidationError({
+                    'center': 'You cannot create or modify evacuation records for another barangay\'s center.'
+                })
+            if household and household.barangay_id != user.barangay_id:
+                raise serializers.ValidationError({
+                    'household': 'You cannot create or modify evacuation records for another barangay\'s household.'
+                })
+            if disaster and disaster.barangay_id is not None and disaster.barangay_id != user.barangay_id:
+                raise serializers.ValidationError({
+                    'disaster': 'You cannot use a disaster scoped to another barangay.'
+                })
 
         was_checked_in = self.instance and self.instance.entry_status == EntryStatus.CHECKED_IN
         is_checking_in = entry_status == EntryStatus.CHECKED_IN and not was_checked_in

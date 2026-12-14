@@ -11,7 +11,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from core.choices import UserRole, UserStatus
 from core.serializers import StrictRequiredFieldsMixin, StrictModelSerializer, StrictSerializer
 from core.models import Barangay
-from .models import User, UserAddress
+from .models import AuditLog, User, UserAddress
 from .usernames import generate_resident_username, suggest_staff_username
 from .validators import clean_contact_number, clean_person_name, validate_person_name
 
@@ -79,6 +79,7 @@ class CustomTokenObtainPairSerializer(StrictRequiredFieldsMixin, TokenObtainPair
             'role': self.user.role,
             'status': self.user.status,
             'must_change_password': self.user.must_change_password,
+            'assigned_purok': self.user.assigned_purok,
             'barangay_id': str(self.user.barangay_id) if self.user.barangay_id else None,
             'barangay_name': self.user.barangay.name if self.user.barangay else None,
         }
@@ -111,10 +112,10 @@ class UserProfileSerializer(StrictModelSerializer):
         fields = [
             'user_id', 'username', 'email', 'first_name', 'last_name', 'contact_number',
             'avatar', 'role', 'status', 'must_change_password', 'barangay',
-            'barangay_name', 'addresses', 'username_changed_at', 'username_change_available_at',
+            'barangay_name', 'assigned_purok', 'addresses', 'username_changed_at', 'username_change_available_at',
         ]
         read_only_fields = [
-            'user_id', 'role', 'status', 'must_change_password', 'barangay',
+            'user_id', 'role', 'status', 'must_change_password', 'barangay', 'assigned_purok',
             'username_changed_at', 'username_change_available_at',
         ]
         extra_kwargs = {'username': {'required': False}}
@@ -378,6 +379,27 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
                 'status': 'The Barangay Secretary account cannot be set to another status — it must stay active.',
             })
 
+        # A barangay has exactly one active Secretary. Demoting the last one
+        # (including self-demotion) would leave nobody able to administer
+        # accounts, so require another active Secretary to exist first.
+        if (
+            self.instance
+            and self.instance.role == UserRole.BARANGAY_SECRETARY
+            and self.instance.status == UserStatus.ACTIVE
+            and role != UserRole.BARANGAY_SECRETARY
+        ):
+            other_active_secretaries = User.objects.filter(
+                barangay_id=self.instance.barangay_id,
+                role=UserRole.BARANGAY_SECRETARY,
+                status=UserStatus.ACTIVE,
+                is_active=True,
+            ).exclude(pk=self.instance.pk)
+            if not other_active_secretaries.exists():
+                raise serializers.ValidationError({
+                    'role': 'The last active Barangay Secretary cannot be demoted. '
+                            'Create another active Secretary first.',
+                })
+
         return attrs
 
     def create(self, validated_data):
@@ -406,6 +428,12 @@ class UserAdminSerializer(CredentialDeliverySerializerMixin, StrictModelSerializ
             validated_data.pop('username', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+        # `status` is the account-administration source of truth. Keep the
+        # Django login flag in sync so a deactivated account cannot keep using
+        # an already-issued token (the JWT authentication class also checks
+        # `status`, as defence in depth).
+        if 'status' in validated_data:
+            instance.is_active = instance.status == UserStatus.ACTIVE
         instance.save()
         return instance
 
@@ -417,21 +445,14 @@ class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictS
     after) encoding that household. This is the only way a Resident account
     can come into existence.
 
-    The account email is not asked for: it is the head of the family's email on
-    that household, which is also where the generated credentials are sent.
+    The account belongs to the household's head of family: the name and the
+    email are read from that member, so they are never typed into this form
+    (and a client-sent name is ignored).
     """
     household_id = serializers.UUIDField()
     credential_delivery = serializers.ChoiceField(choices=['email', 'screen'], write_only=True, required=False)
-    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
 
     HEAD_RELATIONSHIPS = ('Head of Family', 'Head', 'Household head', 'Head of household')
-
-    def validate_first_name(self, value):
-        return clean_person_name(value, 'First name')
-
-    def validate_last_name(self, value):
-        return clean_person_name(value, 'Last name')
 
     def validate_household_id(self, value):
         # Imported here (not at module level) to avoid accounts/households
@@ -485,12 +506,11 @@ class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictS
         password = self._set_generated_password()
         validated_data.pop('household_id')
 
-        # An account without a name is unusable in the account list; fall back to
-        # the head of the family's name.
-        if not (validated_data.get('first_name') or '').strip() and not (validated_data.get('last_name') or '').strip():
-            parts = (head.full_name or '').split()
-            validated_data['first_name'] = parts[0] if parts else ''
-            validated_data['last_name'] = ' '.join(parts[1:]) if len(parts) > 1 else ''
+        # The resident IS the head of the family: name and email come from that
+        # household member, never from the request body.
+        parts = (head.full_name or household.head_of_family or '').split()
+        validated_data['first_name'] = parts[0] if parts else ''
+        validated_data['last_name'] = ' '.join(parts[1:]) if len(parts) > 1 else ''
 
         user = User(
             username=generate_resident_username(household.household_number),
@@ -508,3 +528,20 @@ class CreateResidentAccountSerializer(CredentialDeliverySerializerMixin, StrictS
         household.resident_user = user
         household.save(update_fields=['resident_user'])
         return user
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    """Read-only audit-trail entry, shown to the Barangay Secretary."""
+
+    user_username = serializers.CharField(source='user.username', read_only=True)
+    user_role = serializers.CharField(source='user.role', read_only=True)
+    user_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuditLog
+        fields = [
+            'audit_id', 'performed_at', 'action', 'table_affected', 'record_id',
+            'ip_address', 'user_username', 'user_name', 'user_role',
+        ]
+
+    def get_user_name(self, obj):
+        return obj.user.get_full_name() or obj.user.username
