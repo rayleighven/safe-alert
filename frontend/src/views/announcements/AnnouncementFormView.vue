@@ -40,24 +40,9 @@
           ></textarea>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Published At (optional)</label>
-            <input
-              v-model="form.published_at"
-              type="datetime-local"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Expires At (optional)</label>
-            <input
-              v-model="form.expires_at"
-              type="datetime-local"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-        </div>
+        <p class="text-xs leading-relaxed text-slate-500">
+          The announcement is posted immediately. Its posting date is recorded automatically, and the Barangay Secretary can archive it when needed.
+        </p>
 
         <label class="flex items-center gap-2 text-sm">
           <input type="checkbox" v-model="form.is_public" /> Visible to Residents (public)
@@ -156,8 +141,6 @@ const form = reactive({
   title: '',
   body: '',
   is_public: true,
-  published_at: '',
-  expires_at: '',
   barangay: '',
   image_url: '',
 })
@@ -173,8 +156,6 @@ onMounted(async () => {
       title: response.data.title,
       body: response.data.body,
       is_public: response.data.is_public,
-      published_at: response.data.published_at ? response.data.published_at.slice(0, 16) : '',
-      expires_at: response.data.expires_at ? response.data.expires_at.slice(0, 16) : '',
       barangay: response.data.barangay || (isMdrrmo.value ? ALL_BARANGAYS : ''),
       image_url: response.data.image_url || '',
     })
@@ -232,8 +213,6 @@ async function handleSubmit() {
   try {
     const basePayload = {
       ...form,
-      published_at: form.published_at || null,
-      expires_at: form.expires_at || null,
       categories: selectedCategories.value.map((category) => ({ category })),
     }
     if (isMdrrmo.value) {
@@ -247,7 +226,7 @@ async function handleSubmit() {
       payload = new FormData()
       Object.entries(basePayload).forEach(([key, value]) => {
         if (key === 'image_url') return // uploaded file takes priority; don't send both
-        if (value === null || value === undefined) return // e.g. published_at/expires_at left blank — omit rather than send '' (invalid for a date field)
+        if (value === null || value === undefined) return
         if (key === 'categories') {
           payload.append(key, JSON.stringify(value))
           return

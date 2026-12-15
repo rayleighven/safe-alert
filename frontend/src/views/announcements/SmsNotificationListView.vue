@@ -57,13 +57,27 @@
 
       <div>
         <label for="sms-subject" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Subject</label>
-        <input
+        <select
           id="sms-subject"
+          v-model="selectedSubject"
+          required
+          @change="handleSubjectSelection"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+        >
+          <option value="" disabled>Select a subject</option>
+          <option v-for="subject in subjectOptions" :key="subject" :value="subject">{{ subject }}</option>
+          <option value="Other">Other</option>
+        </select>
+        <input
+          v-if="selectedSubject === 'Other'"
+          id="sms-custom-subject"
           v-model="form.subject"
           type="text"
           required
-          placeholder="e.g. PAGASA Tropical Cyclone Warning"
-          class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+          maxlength="255"
+          class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+          placeholder="Enter a subject"
+          aria-label="Custom SMS subject"
         />
       </div>
 
@@ -286,6 +300,14 @@ const expandedLogs = reactive({})
 const role = computed(() => authStore.user?.role)
 const canSendSms = computed(() => SMS_SENDER_ROLES.includes(role.value))
 
+const subjectOptions = [
+  'Emergency Alert',
+  'Evacuation Order',
+  'Flood Warning',
+  'Severe Weather Warning',
+  'Public Safety Advisory',
+]
+const selectedSubject = ref('')
 const form = reactive({ subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
 
 const filteredHouseholds = computed(() => {
@@ -307,6 +329,10 @@ function deliveryBadgeClass(status) {
   if (status === 'Simulated') return 'bg-blue-100 text-blue-800'
   if (status === 'Failed') return 'bg-red-100 text-red-800'
   return 'bg-slate-100 text-slate-700'
+}
+
+function handleSubjectSelection() {
+  form.subject = selectedSubject.value === 'Other' ? '' : selectedSubject.value
 }
 
 function formatDate(dateStr) {
@@ -376,6 +402,7 @@ async function handleSend() {
 
     const { data } = await announcementsApi.sendSmsNotification(payload)
     Object.assign(form, { subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
+    selectedSubject.value = ''
     householdFilter.value = ''
     showForm.value = false
     await loadData()
