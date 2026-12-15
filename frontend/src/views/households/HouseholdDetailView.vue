@@ -219,14 +219,55 @@
           </div>
         </form>
 
-        <ul v-if="isResident" class="divide-y divide-line">
-          <MemberRow
-            v-for="member in activeMembers"
-            :key="member.member_id"
-            :name="member.full_name"
-            :meta="[member.relationship, member.age !== null && member.age !== undefined ? `${member.age} years old` : ''].filter(Boolean).join(' · ')"
-          />
-        </ul>
+        <div v-if="isResident" class="min-w-0 overflow-hidden rounded-lg border border-line">
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[900px] table-fixed border-collapse text-left text-sm">
+              <colgroup>
+                <col class="w-[22%]" />
+                <col class="w-[8%]" />
+                <col class="w-[9%]" />
+                <col class="w-[23%]" />
+                <col class="w-[18%]" />
+                <col class="w-[20%]" />
+              </colgroup>
+              <thead class="bg-sunken">
+                <tr class="border-b border-line text-xs font-semibold text-ink-secondary">
+                  <th scope="col" class="px-4 py-3">Name</th>
+                  <th scope="col" class="px-3 py-3 text-center">Age</th>
+                  <th scope="col" class="px-3 py-3">Sex</th>
+                  <th scope="col" class="px-4 py-3">Relationship to Head of Family</th>
+                  <th scope="col" class="px-4 py-3">Birthdate</th>
+                  <th scope="col" class="px-4 py-3">Occupation</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line">
+                <tr
+                  v-for="member in activeMembers"
+                  :key="member.member_id"
+                  class="align-middle transition-colors hover:bg-sunken/60"
+                >
+                  <td class="break-words px-4 py-3.5 font-medium text-ink">{{ member.full_name || '—' }}</td>
+                  <td class="px-3 py-3.5 text-center tabular-nums text-ink-secondary">{{ member.age ?? '—' }}</td>
+                  <td class="break-words px-3 py-3.5 text-ink-secondary">{{ member.sex || '—' }}</td>
+                  <td class="whitespace-normal break-words px-4 py-3.5 text-ink-secondary">
+                    {{ member.relationship || '—' }}
+                  </td>
+                  <td class="whitespace-nowrap px-4 py-3.5 tabular-nums text-ink-secondary">
+                    {{ formatMemberBirthdate(member.birth_date) }}
+                  </td>
+                  <td class="whitespace-normal break-words px-4 py-3.5 text-ink-secondary">
+                    {{ member.occupation || '—' }}
+                  </td>
+                </tr>
+                <tr v-if="activeMembers.length === 0">
+                  <td colspan="6" class="px-4 py-8 text-center text-sm text-ink-muted">
+                    No household members have been recorded yet.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
         <div v-else class="space-y-3">
           <article
@@ -360,7 +401,7 @@
             </template>
           </article>
         </div>
-        <p v-if="activeMembers.length === 0" class="text-ink-faint text-sm">No members recorded yet.</p>
+        <p v-if="!isResident && activeMembers.length === 0" class="text-ink-faint text-sm">No members recorded yet.</p>
       </div>
 
       <!-- Health Flags (Barangay Healthworker assessment) -->
@@ -660,7 +701,6 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
-import MemberRow from '@/components/resident/MemberRow.vue'
 import RelationshipSelect from '@/components/households/RelationshipSelect.vue'
 import { isHeadRelationship } from '@/services/relationships'
 import {
@@ -766,6 +806,19 @@ const assessmentFactors = computed(() => {
 function formatDate(value) {
   if (!value) return '—'
   return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+function formatMemberBirthdate(value) {
+  if (!value) return '—'
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('en-PH', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
 }
 
 const memberDerivedFlags = computed(() => ({
