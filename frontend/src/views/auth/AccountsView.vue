@@ -274,22 +274,33 @@
                 <span v-else>{{ account.assigned_purok || '—' }}</span>
               </td>
               <td class="px-5 py-4">
-                <label class="sr-only" :for="`status-${account.user_id}`">Account status for {{ account.username }}</label>
-                <select
-                  :id="`status-${account.user_id}`"
-                  :value="account.status"
-                  :disabled="savingStatusId === account.user_id || account.role === 'Barangay Secretary' || account.status === 'Archived'"
-                  :title="account.status === 'Archived'
-                    ? 'Archived accounts are restored from the Archives page'
-                    : (account.role === 'Barangay Secretary' ? 'The Barangay Secretary account must stay active' : '')"
-                  :class="statusClass(account.status)"
-                  class="rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait"
-                  @change="handleStatusChange(account, $event)"
-                >
-                  <option>Active</option>
-                  <option>Inactive</option>
-                  <option v-if="account.status === 'Archived'" disabled>Archived</option>
-                </select>
+                <template v-if="account.role === 'Barangay Secretary'">
+                  <span
+                    :class="statusClass(account.status)"
+                    class="inline-flex cursor-default select-none items-center rounded-full px-2.5 py-1 text-xs font-semibold"
+                    title="The Barangay Secretary account must stay active"
+                  >
+                    {{ account.status }}
+                  </span>
+                </template>
+                <template v-else>
+                  <label class="sr-only" :for="`status-${account.user_id}`">Account status for {{ account.username }}</label>
+                  <select
+                    :id="`status-${account.user_id}`"
+                    :value="account.status"
+                    :disabled="savingStatusId === account.user_id || account.status === 'Archived'"
+                    :title="account.status === 'Archived'
+                      ? 'Archived accounts are restored from the Archives page'
+                      : ''"
+                    :class="statusClass(account.status)"
+                    class="rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait"
+                    @change="handleStatusChange(account, $event)"
+                  >
+                    <option>Active</option>
+                    <option>Inactive</option>
+                    <option v-if="account.status === 'Archived'" disabled>Archived</option>
+                  </select>
+                </template>
               </td>
             </tr>
             <tr v-if="expandedHouseholdUserId === account.user_id" class="bg-slate-50/80">
@@ -735,6 +746,10 @@ async function loadHouseholdMembers(account) {
 }
 
 async function handleStatusChange(account, event) {
+  if (account.role === 'Barangay Secretary') {
+    event.target.value = account.status
+    return
+  }
   const status = event.target.value
   if (status === account.status) return
   const confirmed = await confirmAction({
