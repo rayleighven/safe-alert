@@ -212,9 +212,15 @@ const activeFilter = ref('all')
 const isResident = computed(() => authStore.user?.role === 'Resident')
 const isMdrrmo = computed(() => authStore.user?.role === 'MDRRMO Officer')
 const canManageAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer', 'BDRRMC Chairperson'].includes(authStore.user?.role))
-// Municipality-wide announcements are read-only for barangay staff.
+// MDRRMO can manage only announcements they posted; barangay staff can manage
+// announcements assigned to their barangay. The API enforces the same rule.
 function canManageAnnouncement(announcement) {
-  return canManageAnnouncements.value && (isMdrrmo.value || Boolean(announcement.barangay))
+  if (!canManageAnnouncements.value) return false
+  if (isMdrrmo.value) {
+    return Boolean(authStore.user?.user_id)
+      && String(announcement.posted_by) === String(authStore.user.user_id)
+  }
+  return Boolean(announcement.barangay)
 }
 // Archiving stays with the Secretary/MDRRMO; the Chairperson can publish and edit.
 const canArchiveAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer'].includes(authStore.user?.role))

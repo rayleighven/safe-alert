@@ -18,8 +18,9 @@ class AnnouncementPermission(BasePermission):
     - BDRRMC Chairperson: can publish and edit announcements in their own
       barangay — announcing is part of chairing the barangay DRRM committee.
       Archiving stays with the Secretary.
-    - MDRRMO Officer: full CRUD; may target one barangay or publish a
-      municipality-wide announcement (barangay=None) for every barangay.
+    - MDRRMO Officer: may view all announcements and create announcements
+      for one or all barangays, but may edit/archive only announcements they
+      posted themselves.
     - Barangay staff: see their own barangay's announcements plus
       municipality-wide announcements, but may only change their own
       barangay's records.
@@ -43,10 +44,10 @@ class AnnouncementPermission(BasePermission):
     def has_object_permission(self, request, view, obj):
         if request.method in SAFE_METHODS:
             return True
-        # A municipality-wide announcement (barangay is None) may only be
-        # changed by the MDRRMO Officer. Barangay staff see it read-only.
+        # MDRRMO can act only on records they posted. Barangay staff can
+        # change records assigned to their own barangay.
         if request.user.role == UserRole.MDRRMO_OFFICER:
-            return True
+            return obj.posted_by_id == request.user.pk
         return obj.barangay_id == request.user.barangay_id
 
 
