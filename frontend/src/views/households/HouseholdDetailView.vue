@@ -179,9 +179,14 @@
 
       <!-- Household Members -->
       <div class="panel">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="panel-title">Household Members</h2>
-          <button v-if="isSecretary" @click="toggleMemberForm" class="link-action">
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <h2 class="panel-title">Household Members</h2>
+            <span class="rounded-full border border-line bg-sunken px-2.5 py-1 text-xs font-semibold tabular-nums text-ink-muted">
+              {{ activeMembers.length }}
+            </span>
+          </div>
+          <button v-if="isSecretary" type="button" @click="toggleMemberForm" class="link-action">
             {{ showMemberForm ? 'Cancel' : '+ Add Member' }}
           </button>
         </div>
@@ -209,10 +214,7 @@
           </p>
           <div class="col-span-2 flex gap-3">
             <button type="submit" class="btn-primary">
-              {{ editingMemberId ? 'Update Member' : 'Save Member' }}
-            </button>
-            <button v-if="editingMemberId" type="button" @click="cancelMemberForm" class="btn-secondary">
-              Cancel Edit
+              Add Member
             </button>
           </div>
         </form>
@@ -226,47 +228,137 @@
           />
         </ul>
 
-        <div v-else class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead class="border-b border-line bg-sunken text-left text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
-              <tr>
-                <th class="py-2">Name</th>
-                <th class="py-2">Email</th>
-                <th class="py-2">Contact</th>
-                <th class="py-2">Birthdate</th>
-                <th class="py-2">Age</th>
-                <th class="py-2">Sex</th>
-                <th class="py-2">Relationship</th>
-                <th class="py-2">Occupation</th>
-                <th class="py-2">Flags</th>
-                <th v-if="isSecretary" class="py-2">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="member in activeMembers" :key="member.member_id" class="border-t border-line">
-                <td class="py-2">{{ member.full_name }}</td>
-                <td class="py-2 text-ink-muted">{{ member.email || '—' }}</td>
-                <td class="py-2 text-ink-muted">{{ member.contact_number || '—' }}</td>
-                <td class="py-2">{{ member.birth_date || '—' }}</td>
-                <td class="py-2">{{ member.age }}</td>
-                <td class="py-2">{{ member.sex }}</td>
-                <td class="py-2">{{ member.relationship }}</td>
-                <td class="py-2">{{ member.occupation || '—' }}</td>
-                <td class="py-2 text-xs text-ink-muted">
-                  <span v-if="member.is_senior_citizen">Senior </span>
-                  <span v-if="member.is_pwd">PWD </span>
-                  <span v-if="member.is_pregnant">Pregnant </span>
-                  <span v-if="member.is_child">Child </span>
-                  <span v-if="member.other_flag">{{ member.other_flag }}</span>
-                  <span v-if="!memberFlags(member).length" class="text-ink-faint">Not assessed</span>
-                </td>
-                <td v-if="isSecretary" class="py-2 whitespace-nowrap">
-                  <button type="button" @click="startEditMember(member)" class="link-action mr-3">Edit</button>
+        <div v-else class="space-y-3">
+          <article
+            v-for="member in activeMembers"
+            :key="member.member_id"
+            class="overflow-hidden rounded-lg border border-line bg-surface transition-colors hover:border-line-strong"
+          >
+            <form
+              v-if="editingMemberId === member.member_id"
+              class="space-y-4 p-4 sm:p-5"
+              :aria-label="`Edit ${member.full_name}`"
+              @submit.prevent="handleSaveMember"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+                <div>
+                  <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Editing member</p>
+                  <h3 class="mt-1 text-base font-semibold text-ink">{{ member.full_name }}</h3>
+                </div>
+                <button type="button" @click="cancelMemberForm" class="link-action">Cancel</button>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="member-edit-field">
+                  <span>Full name</span>
+                  <input v-model="memberForm.full_name" type="text" required class="form-input" />
+                </label>
+                <label class="member-edit-field">
+                  <span>Email</span>
+                  <input v-model="memberForm.email" type="email" class="form-input" />
+                </label>
+                <label class="member-edit-field">
+                  <span>Contact number</span>
+                  <input v-model="memberForm.contact_number" type="tel" inputmode="numeric" class="form-input" />
+                </label>
+                <label class="member-edit-field">
+                  <span>Birthdate</span>
+                  <input v-model="memberForm.birth_date" type="date" required @change="handleBirthDateChange" class="form-input" />
+                </label>
+                <label class="member-edit-field">
+                  <span>Age</span>
+                  <input :value="memberForm.age ?? ''" type="number" readonly class="form-input is-readonly" />
+                </label>
+                <label class="member-edit-field">
+                  <span>Sex</span>
+                  <select v-model="memberForm.sex" required class="form-input">
+                    <option value="" disabled>Select sex</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </label>
+                <div class="member-edit-field">
+                  <span>Relationship</span>
+                  <RelationshipSelect v-model="memberForm.relationship" required />
+                </div>
+                <label class="member-edit-field">
+                  <span>Occupation <span class="font-normal normal-case tracking-normal text-ink-faint">(optional)</span></span>
+                  <input v-model="memberForm.occupation" type="text" class="form-input" />
+                </label>
+              </div>
+
+              <p class="text-xs text-ink-muted">
+                Health flags are managed by the Barangay Healthworker in the section below.
+              </p>
+              <div class="flex flex-wrap gap-2 border-t border-line pt-3">
+                <button type="submit" class="btn-primary">Save changes</button>
+                <button type="button" @click="cancelMemberForm" class="btn-secondary">Cancel</button>
+              </div>
+            </form>
+
+            <template v-else>
+              <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-sunken px-4 py-3.5 sm:px-5">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <h3 class="break-words text-sm font-semibold text-ink sm:text-base">{{ member.full_name }}</h3>
+                    <span class="rounded-full border border-navy-line bg-navy-soft px-2.5 py-1 text-xs font-medium text-navy">
+                      {{ member.relationship }}
+                    </span>
+                  </div>
+                </div>
+                <div v-if="isSecretary" class="flex shrink-0 items-center gap-1">
+                  <button type="button" @click="startEditMember(member)" class="link-action">Edit</button>
                   <button type="button" @click="handleArchiveMember(member)" class="link-danger">Archive</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </div>
+              </div>
+
+              <div class="space-y-4 px-4 py-4 sm:px-5">
+                <dl class="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                  <div class="min-w-0">
+                    <dt class="member-label">Birthdate</dt>
+                    <dd class="member-value tabular-nums">{{ member.birth_date || '—' }}</dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="member-label">Age</dt>
+                    <dd class="member-value tabular-nums">{{ member.age ?? '—' }}</dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="member-label">Occupation</dt>
+                    <dd class="member-value break-words">{{ member.occupation || '—' }}</dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="member-label">Sex</dt>
+                    <dd class="member-value">{{ member.sex || '—' }}</dd>
+                  </div>
+                </dl>
+
+                <dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div class="min-w-0 rounded-md border border-line bg-sunken px-3 py-2.5">
+                    <dt class="member-label">Email</dt>
+                    <dd class="mt-1 break-all text-sm leading-5 text-ink-secondary">{{ member.email || 'Not provided' }}</dd>
+                  </div>
+                  <div class="min-w-0 rounded-md border border-line bg-sunken px-3 py-2.5">
+                    <dt class="member-label">Contact number</dt>
+                    <dd class="mt-1 break-words text-sm leading-5 text-ink-secondary">{{ member.contact_number || 'Not provided' }}</dd>
+                  </div>
+                </dl>
+
+                <div class="border-t border-line pt-3">
+                  <p class="member-label">Health flags</p>
+                  <ul v-if="memberFlags(member).length" class="mt-2 flex flex-wrap gap-1.5">
+                    <li
+                      v-for="flag in memberFlags(member)"
+                      :key="flag"
+                      class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
+                    >
+                      {{ flag }}
+                    </li>
+                  </ul>
+                  <p v-else class="mt-1 text-sm text-ink-faint">Not assessed</p>
+                </div>
+              </div>
+            </template>
+          </article>
         </div>
         <p v-if="activeMembers.length === 0" class="text-ink-faint text-sm">No members recorded yet.</p>
       </div>
@@ -828,6 +920,7 @@ function toggleMemberForm() {
 }
 
 function startEditMember(member) {
+  showMemberForm.value = false
   editingMemberId.value = member.member_id
   Object.assign(memberForm, {
     full_name: member.full_name,
@@ -839,7 +932,6 @@ function startEditMember(member) {
     relationship: member.relationship,
     occupation: member.occupation || '',
   })
-  showMemberForm.value = true
 }
 
 function cancelMemberForm() {
@@ -1006,6 +1098,15 @@ async function handleUpdateAssessment() {
 }
 .field-label {
   @apply mb-1.5 block text-sm font-semibold text-ink-secondary;
+}
+.member-label {
+  @apply block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint;
+}
+.member-value {
+  @apply mt-1 text-sm leading-5 text-ink-secondary;
+}
+.member-edit-field {
+  @apply block space-y-1.5 text-sm font-semibold text-ink-secondary;
 }
 .form-input {
   @apply h-12 w-full rounded-md border border-line-strong bg-surface px-3.5 text-base text-ink transition-colors placeholder:text-ink-faint focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)];

@@ -2,11 +2,11 @@
   <div class="space-y-6 pb-6">
     <AppPageHeader
       title="Audit log"
-      description="Activity recorded for your barangay. This trail is visible to the Barangay Secretary only."
+      description="Review account activity, affected records, and request context for your barangay."
       :breadcrumb="[{ label: 'Dashboard', to: { name: 'dashboard' } }, { label: 'Audit log' }]"
     />
 
-    <div class="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4 sm:p-5">
+    <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
       <div>
         <label for="audit-action" class="field-label">Action</label>
         <select id="audit-action" v-model="actionFilter" class="form-input w-48" @change="resetToFirstPage">
@@ -23,53 +23,77 @@
       </div>
       <AppButton variant="ghost" size="sm" :disabled="!hasFilters" @click="clearFilters">Clear filters</AppButton>
     </div>
+    <p class="-mt-3 text-xs text-ink-muted">IP-based locations are approximate and may be unavailable for private or masked networks.</p>
 
-    <div v-if="isLoading" class="rounded-lg border border-line bg-surface p-12 text-center">
+    <div v-if="isLoading" class="rounded-xl border border-line bg-surface p-12 text-center">
       <div class="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-navy border-t-transparent" aria-hidden="true" />
       <p class="mt-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Loading audit log...</p>
     </div>
 
     <AppAlert v-else-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
-    <div v-else class="overflow-hidden rounded-lg border border-line bg-surface">
-      <div v-if="!entries.length" class="p-12 text-center">
+    <section v-else aria-label="Audit activity">
+      <div v-if="!entries.length" class="rounded-xl border border-line bg-surface p-12 text-center shadow-card">
         <p class="text-sm font-semibold text-ink">No activity recorded yet</p>
         <p class="mt-1 text-sm text-ink-muted">
           {{ hasFilters ? 'Try clearing the filters.' : 'Actions taken by your barangay accounts will appear here.' }}
         </p>
       </div>
 
-      <div v-else class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
-            <tr>
-              <th scope="col" class="px-4 py-3">When</th>
-              <th scope="col" class="px-4 py-3">Account</th>
-              <th scope="col" class="px-4 py-3">Action</th>
-              <th scope="col" class="px-4 py-3">Area</th>
-              <th scope="col" class="hidden px-4 py-3 sm:table-cell">Record</th>
-              <th scope="col" class="hidden px-4 py-3 md:table-cell">IP address</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-line">
-            <tr v-for="entry in entries" :key="entry.audit_id">
-              <td class="whitespace-nowrap px-4 py-3 text-ink-muted">{{ formatWhen(entry.performed_at) }}</td>
-              <td class="px-4 py-3">
-                <span class="font-medium text-ink">{{ entry.user_name }}</span>
-                <span class="block text-xs text-ink-faint">{{ entry.user_role }}</span>
-              </td>
-              <td class="px-4 py-3">
-                <AppBadge :tone="actionTone(entry.action)">{{ entry.action }}</AppBadge>
-              </td>
-              <td class="px-4 py-3 text-ink-secondary">{{ areaLabel(entry.table_affected) }}</td>
-              <td class="hidden px-4 py-3 font-mono text-xs text-ink-faint sm:table-cell">{{ shortId(entry.record_id) }}</td>
-              <td class="hidden px-4 py-3 text-xs text-ink-faint md:table-cell">{{ entry.ip_address || '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <div v-else class="space-y-3">
+        <article
+          v-for="entry in entries"
+          :key="entry.audit_id"
+          class="overflow-hidden rounded-xl border border-line bg-surface shadow-card transition-colors hover:border-line-strong"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-sunken px-4 py-3 sm:px-5">
+            <div class="flex min-w-0 items-center gap-3">
+              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-navy-line bg-navy-soft text-xs font-bold uppercase text-navy" aria-hidden="true">
+                {{ initials(entry.user_name) }}
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-ink">{{ entry.user_name }}</p>
+                <p class="mt-0.5 text-xs text-ink-muted">{{ entry.user_role }} <span aria-hidden="true">·</span> {{ entry.user_username }}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 sm:gap-4">
+              <time class="text-right text-xs leading-5 text-ink-muted" :datetime="entry.performed_at">
+                {{ formatWhen(entry.performed_at) }}
+              </time>
+              <AppBadge :tone="actionTone(entry.action)">{{ entry.action }}</AppBadge>
+            </div>
+          </div>
+
+          <div class="grid gap-4 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.9fr)] lg:items-start">
+            <div class="min-w-0">
+              <p class="eyebrow">{{ areaLabel(entry.table_affected) }}</p>
+              <p class="mt-1 break-words text-sm font-semibold text-ink">
+                {{ entry.record_label || (entry.record_id ? `Record ${shortId(entry.record_id)}` : 'No specific record') }}
+              </p>
+              <p v-if="entry.record_label && entry.record_id" class="mt-1 font-mono text-[11px] text-ink-faint">
+                ID {{ shortId(entry.record_id) }}
+              </p>
+            </div>
+
+            <dl class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+              <div class="min-w-0">
+                <dt class="eyebrow">Approximate location</dt>
+                <dd class="mt-1 break-words text-xs leading-5 text-ink-secondary">{{ entry.location || 'Unavailable' }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="eyebrow">Masked IP</dt>
+                <dd class="mt-1 break-all font-mono text-xs leading-5 text-ink-secondary">{{ entry.ip_address || 'Not recorded' }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="eyebrow">Device</dt>
+                <dd class="mt-1 break-words text-xs leading-5 text-ink-secondary">{{ entry.device_info || 'Not recorded' }}</dd>
+              </div>
+            </dl>
+          </div>
+        </article>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-ink-muted">
+      <div v-if="entries.length" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
         <span>Showing {{ pageStart }}&ndash;{{ pageEnd }} of {{ totalCount }} entr{{ totalCount === 1 ? 'y' : 'ies' }}</span>
         <div v-if="totalPages > 1" class="flex items-center gap-2">
           <AppButton size="sm" variant="secondary" :disabled="page <= 1 || isPageLoading" @click="goToPage(page - 1)">
@@ -81,7 +105,7 @@
           </AppButton>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
@@ -101,7 +125,9 @@ const AREA_OPTIONS = [
   { value: 'users', label: 'User accounts' },
   { value: 'households', label: 'Households' },
   { value: 'household_members', label: 'Household members' },
+  { value: 'vulnerability_indicators', label: 'Vulnerability assessments' },
   { value: 'evacuation_centers', label: 'Evacuation centers' },
+  { value: 'evacuation_records', label: 'Evacuation check-ins' },
   { value: 'hazard_maps', label: 'Hazard maps' },
   { value: 'announcements', label: 'Announcements' },
   { value: 'sms_notifications', label: 'SMS broadcasts' },
@@ -140,6 +166,15 @@ function areaLabel(value) {
 function shortId(value) {
   if (!value) return '—'
   return String(value).slice(0, 8)
+}
+
+function initials(value) {
+  return String(value || '?')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
 }
 
 function formatWhen(value) {
@@ -199,6 +234,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.eyebrow {
+  @apply text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-faint;
+}
 .field-label {
   @apply mb-1.5 block text-sm font-semibold text-ink-secondary;
 }

@@ -139,7 +139,10 @@ class AuditLog(models.Model):
     action = models.CharField(max_length=20, choices=AuditAction.choices)
     table_affected = models.CharField(max_length=100, blank=True, null=True)
     record_id = models.UUIDField(null=True, blank=True)
+    record_label = models.CharField(max_length=255, blank=True, default='')
     ip_address = models.CharField(max_length=45, blank=True, null=True)
+    location = models.CharField(max_length=255, blank=True, default='')
+    device_info = models.CharField(max_length=255, blank=True, default='')
     performed_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

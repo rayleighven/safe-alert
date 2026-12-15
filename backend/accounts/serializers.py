@@ -1,3 +1,4 @@
+import ipaddress
 import secrets
 from datetime import timedelta
 
@@ -5,6 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
+
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -535,13 +537,26 @@ class AuditLogSerializer(serializers.ModelSerializer):
     user_username = serializers.CharField(source='user.username', read_only=True)
     user_role = serializers.CharField(source='user.role', read_only=True)
     user_name = serializers.SerializerMethodField()
+    ip_address = serializers.SerializerMethodField()
 
     class Meta:
         model = AuditLog
         fields = [
             'audit_id', 'performed_at', 'action', 'table_affected', 'record_id',
-            'ip_address', 'user_username', 'user_name', 'user_role',
+            'record_label', 'ip_address', 'location', 'device_info',
+            'user_username', 'user_name', 'user_role',
         ]
 
     def get_user_name(self, obj):
         return obj.user.get_full_name() or obj.user.username
+
+    def get_ip_address(self, obj):
+        if not obj.ip_address:
+            return ''
+        try:
+            address = ipaddress.ip_address(obj.ip_address)
+        except ValueError:
+            return 'Unavailable'
+        if address.version == 4:
+            return f'{address.compressed.rsplit(".", 1)[0]}.xx'
+        return f'{address.compressed.rsplit(":", 1)[0]}:xx'

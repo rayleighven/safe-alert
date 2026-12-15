@@ -23,7 +23,7 @@ from django.db import transaction
 
 from accounts.models import AuditLog
 from core.choices import AuditAction
-from core.utils import get_client_ip
+from core.utils import get_client_ip, get_device_info, get_ip_location
 
 from .models import Household, HouseholdMember
 from .numbers import HouseholdNumberSequence
@@ -848,6 +848,9 @@ def commit_result(result, user, request=None):
     """
     created_households = 0
     created_members = 0
+    client_ip = get_client_ip(request) if request else None
+    location = get_ip_location(client_ip)
+    device_info = get_device_info(request)
 
     with transaction.atomic():
         existing_numbers = set(
@@ -915,14 +918,16 @@ def commit_result(result, user, request=None):
 
         HouseholdMember.objects.bulk_create(member_rows, batch_size=1000)
 
-        ip_address = get_client_ip(request) if request else None
         AuditLog.objects.bulk_create([
             AuditLog(
                 user=user,
                 action=AuditAction.CREATE,
                 table_affected='households',
                 record_id=record.household_id,
-                ip_address=ip_address,
+                record_label=record.household_number,
+                ip_address=client_ip,
+                location=location,
+                device_info=device_info,
             )
             for record, _household in records
         ], batch_size=1000)
