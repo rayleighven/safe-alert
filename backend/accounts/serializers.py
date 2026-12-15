@@ -183,6 +183,13 @@ class UserProfileSerializer(StrictModelSerializer):
         return validate_person_name(value, 'Last name')
 
     def validate(self, attrs):
+        if self.instance and self.instance.role == UserRole.RESIDENT:
+            for field, label in (('first_name', 'First name'), ('last_name', 'Last name')):
+                if field in attrs and attrs[field] != getattr(self.instance, field):
+                    raise serializers.ValidationError({
+                        field: f'{label} can only be changed by the Barangay Secretary.',
+                    })
+
         # A profile always carries a contact number: it is what an evacuation
         # center shows when this account is chosen as its contact person.
         contact_number = attrs.get('contact_number', getattr(self.instance, 'contact_number', None))

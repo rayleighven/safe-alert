@@ -9,6 +9,7 @@
     <span class="min-w-0 flex-1">
       <span class="block truncate text-[15px] font-semibold text-ink">{{ name }}</span>
       <span v-if="meta" class="mt-0.5 block truncate text-sm text-ink-muted">{{ meta }}</span>
+      <span v-if="occupation" class="mt-0.5 block truncate text-sm text-ink-muted">Occupation: {{ occupation }}</span>
     </span>
     <slot />
   </li>
@@ -20,6 +21,7 @@ import { computed } from 'vue'
 const props = defineProps({
   name: { type: String, required: true },
   meta: { type: String, default: '' },
+  occupation: { type: String, default: '' },
 })
 
 const initials = computed(() =>

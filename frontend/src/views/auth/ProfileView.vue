@@ -60,6 +60,7 @@
             type="text"
             required
             autocomplete="given-name"
+            :disabled="isResident"
             pattern="[A-Za-zÀ-ÖØ-öø-ÿÑñ'.\- ]+"
             maxlength="150"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -74,6 +75,7 @@
             type="text"
             required
             autocomplete="family-name"
+            :disabled="isResident"
             pattern="[A-Za-zÀ-ÖØ-öø-ÿÑñ'.\- ]+"
             maxlength="150"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -81,7 +83,10 @@
           />
         </div>
       </div>
-      <p class="text-xs text-slate-500">
+      <p v-if="isResident" class="text-xs text-slate-500">
+        Your name is managed by your barangay secretary. Contact them if it needs to be corrected.
+      </p>
+      <p v-else class="text-xs text-slate-500">
         First and last name are required. Use letters with single spaces, hyphens, apostrophes or periods.
         Names made only of punctuation, or with repeated spaces or punctuation, are not accepted.
       </p>
@@ -377,7 +382,7 @@ function nameError(value, label) {
 
 async function handleSave() {
   saveMessage.value = ''
-  const validationError = nameError(form.first_name, 'First name') || nameError(form.last_name, 'Last name')
+  const validationError = isResident.value ? '' : (nameError(form.first_name, 'First name') || nameError(form.last_name, 'Last name'))
   if (validationError) {
     saveSuccess.value = false
     saveMessage.value = validationError
@@ -404,8 +409,10 @@ async function handleSave() {
   try {
     const payload = new FormData()
     payload.append('username', form.username.trim())
-    payload.append('first_name', form.first_name.trim())
-    payload.append('last_name', form.last_name.trim())
+    if (!isResident.value) {
+      payload.append('first_name', form.first_name.trim())
+      payload.append('last_name', form.last_name.trim())
+    }
     payload.append('email', (form.email || '').trim())
     payload.append('contact_number', `+63${form.contact_number.replace(/\D/g, '')}`)
     if (avatarFile.value) payload.append('avatar', avatarFile.value)
@@ -505,6 +512,11 @@ async function confirmPasswordChange() {
   border-radius: 8px;
   border-color: var(--sa-line-strong);
   font-size: 16px;
+}
+.resident-account :deep(input:disabled) {
+  background-color: var(--sa-sunken);
+  color: var(--sa-ink-muted);
+  cursor: not-allowed;
 }
 .resident-account :deep(button[type='submit']) {
   background-color: var(--sa-navy);

@@ -19,13 +19,13 @@
           Stay informed.<br class="hidden sm:block" /> Stay ready together.
         </h1>
         <p class="mt-2 max-w-md text-[15px] leading-relaxed text-ink-inverse-muted">
-          Your household details, safety updates, and evacuation information in one place.
+          Your household details, community announcements, and evacuation information in one place.
         </p>
         <router-link
           to="/announcements"
           class="mt-5 inline-flex min-h-12 items-center gap-2 rounded-lg bg-ochre px-5 text-[15px] font-semibold text-white transition-colors hover:bg-ochre-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
-          Latest community updates
+          Latest announcements
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6" />
           </svg>
@@ -97,15 +97,15 @@
         <p v-else class="text-[15px] text-ink-muted">No active evacuation centers are listed.</p>
       </ResidentCard>
 
-      <!-- Latest update (non-emergency; emergencies live in the shell banner) -->
+      <!-- Latest announcement (non-emergency; emergencies live in the shell banner) -->
       <ResidentCard
-        kicker="Latest update"
-        title="Community updates"
+        kicker="Latest announcement"
+        title="Announcements"
         description="Public announcements and advisories."
         to="/announcements"
-        action-label="All updates"
+        action-label="All announcements"
       >
-        <p v-if="isLoading" class="text-[15px] text-ink-muted" role="status">Loading community updates…</p>
+        <p v-if="isLoading" class="text-[15px] text-ink-muted" role="status">Loading announcements…</p>
 
         <template v-else-if="latestAnnouncement">
           <UrgencyChip :urgency="urgencyOf(latestAnnouncement)" />
@@ -116,7 +116,7 @@
           </time>
         </template>
 
-        <p v-else class="text-[15px] text-ink-muted">There are no public updates to show.</p>
+        <p v-else class="text-[15px] text-ink-muted">There are no public announcements right now.</p>
       </ResidentCard>
 
       <!-- Hazard information (kept on Home by request) -->
@@ -224,6 +224,7 @@ function placesAvailable(center) {
 function memberMeta(member) {
   const parts = [member.relationship || 'Household member']
   if (member.age !== null && member.age !== undefined) parts.push(`${member.age} years old`)
+  if (member.occupation) parts.push(member.occupation)
   return parts.join(' · ')
 }
 

@@ -7,51 +7,88 @@
       Skip to content
     </a>
 
-    <header class="border-b border-navy-strong/40 bg-navy text-ink-inverse">
-      <div class="flex w-full items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
+    <header class="sticky top-0 z-30 border-b border-white/10 bg-navy text-ink-inverse shadow-[0_4px_18px_rgba(11,39,64,0.14)]">
+      <div class="mx-auto flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-2.5 sm:gap-5 sm:px-6 lg:gap-7 lg:px-8 lg:py-3 2xl:px-12">
         <router-link
           :to="{ name: 'landing' }"
-          class="flex min-h-11 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          class="flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:gap-3"
           aria-label="SAFE-ALERT landing page"
         >
-          <img :src="logo" alt="" class="h-10 w-10 shrink-0 object-contain" />
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm">
+            <img :src="logo" alt="" class="h-8 w-8 object-contain" />
+          </span>
           <span class="leading-tight">
-            <span class="block text-base font-bold tracking-tight text-white">SAFE-ALERT</span>
-            <span class="block text-xs font-medium text-ink-inverse-faint">Baclayon community safety</span>
+            <span class="block text-[15px] font-bold tracking-[0.01em] text-white sm:text-base">SAFE-ALERT</span>
+            <span class="mt-0.5 block text-[11px] font-medium text-ink-inverse-faint">Baclayon community safety</span>
           </span>
         </router-link>
 
-        <!-- Desktop navigation: the mobile tab bar's five sections, spelled out. -->
-        <nav class="ml-auto hidden items-center gap-1 lg:flex" aria-label="Resident sections">
+        <!-- Desktop navigation mirrors the resident mobile tabs. -->
+        <nav class="hidden min-w-0 flex-1 items-center justify-between gap-1 rounded-2xl border border-white/10 bg-white/[0.06] p-1.5 lg:flex" aria-label="Resident sections">
           <router-link
             v-for="item in desktopLinks"
             :key="item.to"
             :to="item.to"
-            class="res-nav-link"
+            class="res-nav-link flex-1 justify-center"
             :aria-current="isCurrent(item.match) ? 'page' : undefined"
           >
-            <span>{{ item.label }}</span>
+            <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
+            </svg>
+            <span class="whitespace-nowrap">{{ item.label }}</span>
             <span
-              v-if="item.key === 'updates' && unreadUpdateCount"
-              class="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-ink-inverse px-1.5 py-0.5 text-[11px] font-bold leading-none text-navy"
+              v-if="item.key === 'announcements' && unreadUpdateCount"
+              class="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-ochre-soft px-1.5 py-0.5 text-[11px] font-bold leading-none text-ochre-strong"
             >{{ unreadUpdateCount > 99 ? '99+' : unreadUpdateCount }}</span>
           </router-link>
         </nav>
 
-        <div class="ml-auto flex items-center gap-2 lg:ml-3">
-          <router-link
-            to="/profile"
-            class="hidden min-h-11 items-center rounded-md px-3 text-sm font-semibold text-ink-inverse transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:inline-flex"
-          >
-            {{ displayName }}
-          </router-link>
+        <div ref="profileMenuRef" class="relative ml-auto shrink-0 lg:ml-0">
           <button
             type="button"
-            class="hidden min-h-11 items-center rounded-md border border-white/35 px-3 text-sm font-semibold text-white transition-colors hover:border-white/60 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:inline-flex"
-            @click="showLogoutConfirm = true"
+            class="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-1.5 text-sm font-semibold text-ink-inverse transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:justify-start lg:px-2"
+            :aria-expanded="isProfileMenuOpen"
+            aria-haspopup="true"
+            aria-label="Open account menu"
+            @click="toggleProfileMenu"
           >
-            Sign out
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/40 bg-white/10 text-xs font-bold text-white shadow-sm" aria-hidden="true">
+              <MediaImage v-if="authStore.user?.avatar" :src="authStore.user.avatar" alt="" class="h-full w-full object-cover">
+                <template #fallback>{{ userInitials }}</template>
+              </MediaImage>
+              <span v-else>{{ userInitials }}</span>
+            </span>
+            <span class="hidden text-left xl:block">
+              <span class="block max-w-40 truncate leading-tight">{{ displayName }}</span>
+              <span class="mt-0.5 block text-xs font-medium leading-tight text-ink-inverse-faint">Profile settings</span>
+            </span>
+            <svg class="hidden h-4 w-4 text-ink-inverse-faint transition-transform duration-150 lg:block" :class="{ 'rotate-180': isProfileMenuOpen }" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
           </button>
+
+          <div
+            v-if="isProfileMenuOpen"
+            class="absolute right-0 top-full z-40 mt-2 w-56 overflow-hidden rounded-lg border border-line bg-surface py-1.5 text-ink shadow-[var(--sa-shadow-2)]"
+            @keydown.esc="closeProfileMenu"
+          >
+            <div class="border-b border-line px-3.5 py-2.5">
+              <p class="truncate text-sm font-semibold">{{ displayName }}</p>
+              <p class="truncate text-xs text-ink-faint">{{ authStore.user?.role || 'Resident' }}</p>
+            </div>
+            <router-link to="/profile" class="resident-account-menu-link" @click="closeProfileMenu">
+              <svg class="h-4 w-4 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
+              </svg>
+              <span>Profile settings</span>
+            </router-link>
+            <button type="button" class="resident-account-menu-link text-danger hover:bg-danger-soft hover:text-danger" @click="handleSignOutRequest">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+              </svg>
+              <span>Sign out</span>
+            </button>
+          </div>
         </div>
       </div>
     </header>
@@ -107,6 +144,7 @@ import { useAuthStore } from '@/stores/auth'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import BottomTabs from '@/components/resident/BottomTabs.vue'
 import MoreSheet from '@/components/resident/MoreSheet.vue'
+import MediaImage from '@/components/MediaImage.vue'
 import { findUrgentAnnouncement } from '@/services/announcementUrgency'
 import logo from '@/assets/images/safe-alert-logo.png'
 import * as announcementsApi from '@/services/announcementsApi'
@@ -118,19 +156,22 @@ const router = useRouter()
 
 const showLogoutConfirm = ref(false)
 const showMore = ref(false)
+const isProfileMenuOpen = ref(false)
+const profileMenuRef = ref(null)
 const unreadUpdateCount = ref(0)
 const announcements = ref([])
 const announcementsSeenKey = computed(() => `safe-alert:resident-updates-seen:${authStore.user?.user_id || 'resident'}`)
 let updatesPollTimer
 
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'Resident')
+const userInitials = computed(() => displayName.value.slice(0, 2).toUpperCase() || 'R')
 
 const desktopLinks = [
-  { key: 'home', label: 'Home', to: '/dashboard', match: (path) => path === '/dashboard' },
-  { key: 'household', label: 'Household', to: '/households', match: (path) => path.startsWith('/households') },
-  { key: 'centers', label: 'Centers', to: '/evacuation-centers', match: (path) => path.startsWith('/evacuation-centers') },
-  { key: 'updates', label: 'Updates', to: '/announcements', match: (path) => path.startsWith('/announcements') },
-  { key: 'maps', label: 'Hazard maps', to: '/hazard-maps', match: (path) => path.startsWith('/hazard-maps') },
+  { key: 'home', label: 'Home', to: '/dashboard', icon: 'm3 10.5 9-7 9 7V20a1 1 0 0 1-1 1h-4.5v-6h-7v6H4a1 1 0 0 1-1-1V10.5Z', match: (path) => path === '/dashboard' },
+  { key: 'household', label: 'Household', to: '/households', icon: 'M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m7-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 9v-1a4 4 0 0 0-3-3.87m-1-12a4 4 0 0 1 0 7.75', match: (path) => path.startsWith('/households') },
+  { key: 'centers', label: 'Centers', to: '/evacuation-centers', icon: 'm3 10 9-6 9 6v10H3V10Zm6 10v-6h6v6', match: (path) => path.startsWith('/evacuation-centers') },
+  { key: 'announcements', label: 'Announcements', to: '/announcements', icon: 'M4 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H6a2 2 0 0 0-2 2Zm11.5-3.5a5 5 0 0 1 0 9', match: (path) => path.startsWith('/announcements') },
+  { key: 'maps', label: 'Hazard maps', to: '/hazard-maps', icon: 'm9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Zm0-15v15m6-12v15', match: (path) => path.startsWith('/hazard-maps') },
 ]
 
 const urgentAnnouncement = computed(() => findUrgentAnnouncement(announcements.value))
@@ -176,17 +217,37 @@ async function refreshUpdateCount() {
 }
 
 watch(() => route.path, (path) => {
+  closeProfileMenu()
   if (path === '/announcements') refreshUpdateCount()
 })
 
+function toggleProfileMenu() {
+  isProfileMenuOpen.value = !isProfileMenuOpen.value
+}
+
+function closeProfileMenu() {
+  isProfileMenuOpen.value = false
+}
+
+function handleDocumentClick(event) {
+  if (profileMenuRef.value && !profileMenuRef.value.contains(event.target)) {
+    closeProfileMenu()
+  }
+}
+
 onMounted(() => {
+  document.addEventListener('click', handleDocumentClick)
   refreshUpdateCount()
   updatesPollTimer = window.setInterval(refreshUpdateCount, 60_000)
 })
 
-onBeforeUnmount(() => window.clearInterval(updatesPollTimer))
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocumentClick)
+  window.clearInterval(updatesPollTimer)
+})
 
 function handleSignOutRequest() {
+  closeProfileMenu()
   showMore.value = false
   showLogoutConfirm.value = true
 }
@@ -200,15 +261,14 @@ async function confirmLogout() {
 
 <style scoped>
 .res-nav-link {
-  @apply relative inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-ink-inverse-muted transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white;
+  @apply inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-ink-inverse-muted transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-2.5 2xl:gap-2 2xl:px-4 2xl:text-sm;
 }
 
 .res-nav-link[aria-current='page'] {
-  @apply bg-white/10 text-white;
+  @apply bg-white text-navy-strong shadow-sm;
 }
 
-.res-nav-link[aria-current='page']::after {
-  content: '';
-  @apply absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-ochre;
+.resident-account-menu-link {
+  @apply flex min-h-11 w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-medium text-ink-secondary transition-colors hover:bg-sunken hover:text-ink;
 }
 </style>

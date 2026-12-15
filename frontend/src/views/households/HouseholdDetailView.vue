@@ -405,7 +405,7 @@
       </div>
 
       <!-- Health Flags (Barangay Healthworker assessment) -->
-      <div class="panel">
+      <div v-if="!isResident" class="panel">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="panel-title">Health flags</h2>
@@ -493,7 +493,7 @@
       </div>
 
       <!-- Vulnerability Assessment -->
-      <div class="panel">
+      <div v-if="!isResident" class="panel">
         <h2 class="panel-title mb-4">Vulnerability Assessment</h2>
 
         <!-- No assessment exists yet -->
