@@ -68,10 +68,7 @@
             <div class="min-w-0">
               <p class="eyebrow">{{ areaLabel(entry.table_affected) }}</p>
               <p class="mt-1 break-words text-sm font-semibold text-ink">
-                {{ entry.record_label || (entry.record_id ? `Record ${shortId(entry.record_id)}` : 'No specific record') }}
-              </p>
-              <p v-if="entry.record_label && entry.record_id" class="mt-1 font-mono text-[11px] text-ink-faint">
-                ID {{ shortId(entry.record_id) }}
+                {{ recordLabel(entry) }}
               </p>
             </div>
 
@@ -163,9 +160,10 @@ function areaLabel(value) {
   return match ? match.label : (value || '—')
 }
 
-function shortId(value) {
-  if (!value) return '—'
-  return String(value).slice(0, 8)
+function recordLabel(entry) {
+  if (entry.record_label) return entry.record_label
+  if (entry.record_id) return `${areaLabel(entry.table_affected)} record`
+  return 'No specific record'
 }
 
 function initials(value) {

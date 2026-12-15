@@ -92,7 +92,7 @@ def get_audit_record_label(table_affected, record_id):
 
     from accounts.models import User
     from announcements.models import Announcement, SMSNotification
-    from evacuation_centers.models import EvacuationCenter
+    from evacuation_centers.models import EvacuationCenter, EvacuationRecord
     from households.models import Household, HouseholdMember, VulnerabilityIndicator
     from maps.models import HazardMap
 
@@ -101,6 +101,7 @@ def get_audit_record_label(table_affected, record_id):
         'households': (Household, ('household_number', 'head_of_family')),
         'household_members': (HouseholdMember, ('full_name',)),
         'evacuation_centers': (EvacuationCenter, ('name',)),
+        'evacuation_records': (EvacuationRecord, ('household__household_number', 'center__name')),
         'hazard_maps': (HazardMap, ('map_title',)),
         'announcements': (Announcement, ('title',)),
         'sms_notifications': (SMSNotification, ('subject',)),

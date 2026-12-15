@@ -538,6 +538,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
     user_role = serializers.CharField(source='user.role', read_only=True)
     user_name = serializers.SerializerMethodField()
     ip_address = serializers.SerializerMethodField()
+    record_label = serializers.SerializerMethodField()
 
     class Meta:
         model = AuditLog
@@ -560,3 +561,14 @@ class AuditLogSerializer(serializers.ModelSerializer):
         if address.version == 4:
             return f'{address.compressed.rsplit(".", 1)[0]}.xx'
         return f'{address.compressed.rsplit(":", 1)[0]}:xx'
+
+    def get_record_label(self, obj):
+        if obj.record_label.strip():
+            return obj.record_label
+        if not obj.record_id:
+            return ''
+
+        # Older audit entries predate persisted labels. Resolve those lazily
+        # from the affected record so the history remains readable.
+        from core.utils import get_audit_record_label
+        return get_audit_record_label(obj.table_affected, obj.record_id)
