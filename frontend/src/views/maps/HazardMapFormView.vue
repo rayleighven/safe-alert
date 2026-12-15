@@ -1,7 +1,7 @@
 <template>
   <div class="min-h-screen bg-slate-50">
     <AppNavBar />
-    <main class="p-6 max-w-2xl mx-auto">
+    <main class="w-full min-w-0 p-4 sm:p-6">
       <h1 class="text-2xl font-bold text-slate-800 mb-6">
         {{ isEditMode ? 'Edit Hazard Map Reference' : 'New Hazard Map Reference' }}
       </h1>

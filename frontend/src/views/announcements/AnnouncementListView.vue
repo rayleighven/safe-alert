@@ -79,7 +79,7 @@
   </div>
 
   <!-- Staff: unchanged layout -->
-  <div v-else class="space-y-6 pb-6 max-w-4xl">
+  <div v-else class="min-w-0 space-y-6 pb-6">
     <!-- Breadcrumb & Header -->
     <header class="space-y-3">
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">

@@ -17,8 +17,8 @@
 
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
       <TopBar />
-      <main id="staff-main" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8">
-        <div class="mx-auto w-full max-w-content">
+      <main id="staff-main" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8 lg:py-6 2xl:px-10">
+        <div class="w-full min-w-0">
           <slot />
         </div>
       </main>

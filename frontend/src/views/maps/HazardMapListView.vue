@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6 pb-6 max-w-5xl">
+  <div class="min-w-0 space-y-6 pb-6">
     <!-- Breadcrumb & Header -->
     <header class="space-y-3">
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
@@ -114,7 +114,7 @@
     </div>
 
     <!-- Hazard Maps Grid -->
-    <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+    <div v-else class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
       <article
         v-for="map in maps"
         :key="map.map_id"

@@ -1,13 +1,13 @@
 <template>
   <div class="min-h-screen bg-slate-50">
     <AppNavBar />
-    <main class="p-6 max-w-4xl mx-auto">
+    <main class="w-full px-4 py-6 sm:px-6 lg:px-8">
       <h1 class="text-2xl font-bold text-slate-800 mb-6">Vulnerability Dashboard</h1>
 
       <div v-if="isLoading" class="text-slate-500">Loading...</div>
 
       <div v-else>
-        <div class="grid grid-cols-4 gap-4 mb-6">
+        <div class="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
           <div class="bg-white rounded-xl shadow-sm p-4">
             <p class="text-slate-500 text-sm">Total Households</p>
             <p class="text-2xl font-bold text-slate-800">{{ total }}</p>

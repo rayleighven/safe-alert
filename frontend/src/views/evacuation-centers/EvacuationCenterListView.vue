@@ -50,7 +50,7 @@
       </div>
 
       <!-- Loading State -->
-      <div v-if="isLoading" class="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+      <div v-if="isLoading" class="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" aria-hidden="true">
         <div v-for="index in 3" :key="index" class="overflow-hidden rounded-lg border border-line bg-surface">
           <AppSkeleton height="10rem" class="rounded-none" />
           <div class="space-y-3 p-5">
@@ -76,7 +76,7 @@
       </AppEmptyState>
 
       <!-- Center Cards Grid -->
-      <div v-else class="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+      <div v-else class="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         <router-link
           v-for="center in centers"
           :key="center.center_id"

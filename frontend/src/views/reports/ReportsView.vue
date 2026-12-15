@@ -107,7 +107,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-6 pb-6 max-w-4xl">
+  <div class="min-w-0 space-y-6 pb-6">
     <!-- Breadcrumb & Header -->
     <header class="space-y-3">
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
@@ -155,9 +155,9 @@ onMounted(async () => {
     </section>
 
     <!-- Reports Grid / Sections -->
-    <div class="space-y-4">
+    <div class="grid gap-4 md:grid-cols-2">
       <!-- Household Report Section -->
-      <section v-if="canViewHouseholdReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-card">
+      <section v-if="canViewHouseholdReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" :class="canViewCenterReport ? '' : 'md:col-span-2'">
         <div class="flex items-start gap-4">
           <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
             <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -215,7 +215,7 @@ onMounted(async () => {
       </section>
 
       <!-- Evacuation Center Report Section -->
-      <section v-if="canViewCenterReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-card">
+      <section v-if="canViewCenterReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" :class="canViewHouseholdReport ? '' : 'md:col-span-2'">
         <div class="flex items-start gap-4">
           <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100">
             <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -249,6 +249,7 @@ onMounted(async () => {
       <!-- Resident Household Report -->
       <ResidentCard
         v-if="isResident"
+        class="md:col-span-2"
         kicker="Your report"
         title="Household report"
         description="A printable summary of your registered household details and family members."

@@ -10,7 +10,7 @@
       ]"
     />
 
-    <form @submit.prevent="handleSubmit" class="max-w-3xl space-y-5 rounded-lg border border-line bg-surface p-5 sm:p-7">
+    <form @submit.prevent="handleSubmit" class="w-full space-y-5 rounded-lg border border-line bg-surface p-5 sm:p-7">
         <div>
           <label :class="[labelBase, 'mb-1.5']">Name</label>
           <input

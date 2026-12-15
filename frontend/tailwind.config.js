@@ -77,9 +77,6 @@ export default {
       minWidth: {
         tap: 'var(--sa-tap)',
       },
-      maxWidth: {
-        content: 'var(--sa-content-max)',
-      },
       boxShadow: {
         'card': 'var(--sa-shadow-1)',
         'card-hover': 'var(--sa-shadow-2)',
