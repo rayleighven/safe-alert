@@ -327,8 +327,8 @@
 
         <ul v-if="recentUpdates.length" class="mt-2 divide-y divide-line">
           <li v-for="item in recentUpdates" :key="item.id" class="flex gap-3 py-3.5 first:pt-3">
-            <span :class="item.iconClass" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[11px] font-bold ring-1" aria-hidden="true">
-              {{ item.icon }}
+            <span :class="item.iconClass" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md ring-1" aria-hidden="true">
+              <DashboardActionIcon :name="item.icon" class="h-[18px] w-[18px]" />
             </span>
             <div class="min-w-0 flex-1">
               <p class="text-sm font-semibold text-ink">{{ item.title }}</p>
@@ -354,8 +354,8 @@
               :to="action.to"
               class="group flex min-h-tap items-center gap-3 rounded-md border border-line p-3 transition-colors duration-150 hover:border-navy-line hover:bg-navy-soft"
             >
-              <span :class="action.iconClass" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[11px] font-bold ring-1" aria-hidden="true">
-                {{ action.icon }}
+              <span :class="action.iconClass" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md ring-1" aria-hidden="true">
+                <DashboardActionIcon :name="action.icon" class="h-[18px] w-[18px]" />
               </span>
               <span class="text-sm font-semibold text-ink-secondary group-hover:text-navy">{{ action.label }}</span>
             </router-link>
@@ -565,6 +565,7 @@ import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 import AppProgress from '@/components/ui/AppProgress.vue'
+import DashboardActionIcon from '@/components/dashboard/DashboardActionIcon.vue'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -753,7 +754,7 @@ const recentUpdates = computed(() => [
     title: announcement.title,
     detail: announcement.body,
     date: announcement.created_at,
-    icon: 'AN',
+    icon: 'announcement',
     iconClass: 'bg-ochre-soft text-ochre ring-ochre-line',
   })),
   ...smsNotifications.value.map((notification) => ({
@@ -761,19 +762,19 @@ const recentUpdates = computed(() => [
     title: `${notification.subject} · ${notification.status}`,
     detail: `${notification.recipient_type} recipients · ${notification.sent_count} sent · ${notification.failed_count} failed`,
     date: notification.created_at,
-    icon: 'SMS',
+    icon: 'message',
     iconClass: 'bg-info-soft text-info ring-info-line',
   })),
 ].filter((item) => item.date).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5))
 
 const quickActions = computed(() => {
   const actions = []
-  if (canCreateHousehold.value) actions.push({ label: 'Add household', to: '/households/new', icon: 'HH', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
-  if (canManageAnnouncements.value) actions.push({ label: 'Post announcement', to: '/announcements/new', icon: 'AN', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
-  if (canSendSms.value) actions.push({ label: 'Send SMS alert', to: '/sms-notifications', icon: 'SMS', iconClass: 'bg-info-soft text-info ring-info-line' })
-  if (role.value === 'Barangay Kagawad/Tanod') actions.push({ label: 'Update center occupancy', to: '/evacuation-centers', icon: 'EC', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
-  if (role.value === 'Barangay Secretary') actions.push({ label: 'Manage accounts', to: '/accounts', icon: 'UA', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
-  if (canViewReports.value) actions.push({ label: 'Generate reports', to: '/reports', icon: 'PDF', iconClass: 'bg-sunken text-ink-muted ring-line' })
+  if (canCreateHousehold.value) actions.push({ label: 'Add household', to: '/households/new', icon: 'home', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
+  if (canManageAnnouncements.value) actions.push({ label: 'Post announcement', to: '/announcements/new', icon: 'announcement', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
+  if (canSendSms.value) actions.push({ label: 'Send SMS alert', to: '/sms-notifications', icon: 'message', iconClass: 'bg-info-soft text-info ring-info-line' })
+  if (role.value === 'Barangay Kagawad/Tanod') actions.push({ label: 'Update center occupancy', to: '/evacuation-centers', icon: 'building', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
+  if (role.value === 'Barangay Secretary') actions.push({ label: 'Manage accounts', to: '/accounts', icon: 'users', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
+  if (canViewReports.value) actions.push({ label: 'Generate reports', to: '/reports', icon: 'report', iconClass: 'bg-sunken text-ink-muted ring-line' })
   return actions
 })
 
