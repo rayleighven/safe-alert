@@ -49,13 +49,15 @@
           </div>
 
           <div>
-            <label class="form-label" for="total-members">Total members</label>
-            <input
+            <span id="total-members-label" class="form-label">Total members</span>
+            <div
               id="total-members"
-              :value="displayedTotalMembers"
-              readonly
-              class="form-input is-readonly"
-            />
+              class="form-input is-readonly flex cursor-default select-none items-center pointer-events-none"
+              role="status"
+              aria-labelledby="total-members-label"
+            >
+              {{ displayedTotalMembers }}
+            </div>
             <p class="mt-1.5 text-sm text-ink-muted">Counted automatically from the family members below.</p>
           </div>
 
@@ -323,9 +325,10 @@ const editHeadOptions = computed(() => {
 // number this household already has.
 const displayedNumber = computed(() => (isEditMode.value ? form.household_number : nextNumber.value || 'Generating…'))
 
-// Total members is never typed: it is the number of member entries in create
-// mode, and the stored count (kept in sync by the server) in edit mode.
-const displayedTotalMembers = computed(() => (isEditMode.value ? form.total_members : members.value.length))
+// Total members is never typed: it is the number of named member entries in
+// create mode, and the stored count (kept in sync by the server) in edit mode.
+// The blank starter row is not a resident yet, so it must not count as one.
+const displayedTotalMembers = computed(() => (isEditMode.value ? form.total_members : namedMembers.value.length))
 
 // The current value is always offered, even if it is not in the list yet.
 const purokOptions = computed(() => {
