@@ -229,7 +229,7 @@ router.beforeEach((to, from, next) => {
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     next({ name: 'login' })
-  } else if (['landing', 'access-select', 'login'].includes(to.name) && authStore.isAuthenticated) {
+  } else if (['access-select', 'login'].includes(to.name) && authStore.isAuthenticated) {
     next({ name: 'dashboard' })
   } else if (to.name === 'login' && !to.query.access) {
     next({ name: 'access-select' })

@@ -24,10 +24,10 @@
         </nav>
 
         <router-link
-          :to="{ name: 'access-select' }"
+          :to="authStore.isAuthenticated ? { name: 'dashboard' } : { name: 'access-select' }"
           class="ml-auto inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-navy px-5 text-sm font-semibold text-white transition-[transform,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:bg-navy-strong hover:shadow-card active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)] md:ml-0"
         >
-          Sign in
+          {{ authStore.isAuthenticated ? 'Dashboard' : 'Sign in' }}
         </router-link>
       </div>
     </header>
@@ -54,10 +54,10 @@
 
             <div class="mt-8 flex flex-wrap items-center gap-3">
               <router-link
-                :to="{ name: 'access-select' }"
+                :to="authStore.isAuthenticated ? { name: 'dashboard' } : { name: 'access-select' }"
                 class="inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-ochre px-6 text-base font-semibold text-white transition-[transform,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:bg-ochre-strong hover:shadow-card active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
               >
-                Sign in to SAFE-ALERT
+                {{ authStore.isAuthenticated ? 'Open dashboard' : 'Sign in to SAFE-ALERT' }}
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6" />
                 </svg>
@@ -238,10 +238,10 @@
             <p class="mt-2 text-base leading-relaxed text-ink-secondary">Accounts are issued by the barangay. Contact your secretary if you need a new account or password reset.</p>
           </div>
           <router-link
-            :to="{ name: 'access-select' }"
+            :to="authStore.isAuthenticated ? { name: 'dashboard' } : { name: 'access-select' }"
             class="inline-flex min-h-12 shrink-0 items-center justify-center gap-3 rounded-md bg-navy px-6 text-base font-semibold text-white transition-[transform,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:bg-navy-strong hover:shadow-card active:translate-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
           >
-            Go to sign in
+            {{ authStore.isAuthenticated ? 'Go to dashboard' : 'Go to sign in' }}
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6" />
             </svg>
@@ -270,8 +270,10 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
+import { useAuthStore } from '@/stores/auth'
 
 const landingRoot = ref(null)
+const authStore = useAuthStore()
 let revealObserver
 
 onMounted(() => {
