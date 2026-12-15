@@ -2,7 +2,7 @@
   <nav v-if="standalone" class="sticky top-0 z-30 border-b border-line bg-surface">
     <div class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
       <!-- Mobile Logo and Role -->
-      <router-link :to="{ name: 'dashboard' }" class="flex items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]" @click="closeMenu">
+      <router-link :to="{ name: 'landing' }" class="flex items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]" aria-label="SAFE-ALERT landing page" @click="closeMenu">
         <img :src="safeAlertLogo" alt="SAFE-ALERT logo" class="h-9 w-9 object-contain" />
         <div>
           <span class="block text-base font-bold leading-none tracking-tight text-ink">SAFE-ALERT</span>
@@ -53,10 +53,10 @@
     >
       <!-- Drawer Header -->
       <div class="flex h-16 shrink-0 items-center justify-between border-b border-line-inverse px-4">
-        <div class="flex items-center gap-2.5">
+        <router-link to="/" class="flex items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" aria-label="SAFE-ALERT landing page" @click="closeMenu">
           <img :src="safeAlertLogo" alt="" class="h-8 w-8 object-contain" />
           <span class="text-base font-bold tracking-wide text-white">SAFE-ALERT</span>
-        </div>
+        </router-link>
         <button
           type="button"
           class="flex h-11 w-11 items-center justify-center rounded-md text-ink-inverse-muted transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"

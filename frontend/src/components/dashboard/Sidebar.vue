@@ -3,9 +3,9 @@
     <!-- Brand Header -->
     <div class="flex h-[72px] shrink-0 items-center gap-3 border-b border-line-inverse px-5">
       <router-link
-        :to="{ name: 'dashboard' }"
+        :to="{ name: 'landing' }"
         class="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        aria-label="SAFE-ALERT dashboard"
+        aria-label="SAFE-ALERT landing page"
       >
         <img :src="safeAlertLogo" alt="" class="h-9 w-9 shrink-0 object-contain" />
         <div class="min-w-0">

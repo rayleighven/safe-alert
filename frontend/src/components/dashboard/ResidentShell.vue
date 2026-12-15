@@ -10,8 +10,9 @@
     <header class="border-b border-navy-strong/40 bg-navy text-ink-inverse">
       <div class="flex w-full items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <router-link
-          :to="{ name: 'dashboard' }"
+          :to="{ name: 'landing' }"
           class="flex min-h-11 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          aria-label="SAFE-ALERT landing page"
         >
           <img :src="logo" alt="" class="h-10 w-10 shrink-0 object-contain" />
           <span class="leading-tight">
