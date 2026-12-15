@@ -15,7 +15,12 @@ from core.serializers import StrictRequiredFieldsMixin, StrictModelSerializer, S
 from core.models import Barangay
 from .models import AuditLog, User, UserAddress
 from .usernames import generate_resident_username, suggest_staff_username
-from .validators import clean_contact_number, clean_person_name, validate_person_name
+from .validators import (
+    clean_contact_number,
+    clean_person_name,
+    clean_philippine_mobile_number,
+    validate_person_name,
+)
 
 # An account may rename itself once every 30 days.
 USERNAME_CHANGE_COOLDOWN = timedelta(days=30)
@@ -153,7 +158,7 @@ class UserProfileSerializer(StrictModelSerializer):
 
     def validate_contact_number(self, value):
         # Evacuation centers reuse this number, so it must be a real number.
-        return clean_contact_number(value)
+        return clean_philippine_mobile_number(value)
 
     def validate_avatar(self, value):
         if value.size > 5 * 1024 * 1024:

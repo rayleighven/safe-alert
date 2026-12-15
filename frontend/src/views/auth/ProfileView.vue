@@ -97,19 +97,25 @@
  
       <div>
         <label class="block text-sm font-medium text-slate-700 mb-1" for="profile-contact-number">Contact Number <span class="text-red-600">*</span></label>
-        <input
-          id="profile-contact-number"
-          v-model="form.contact_number"
-          type="tel"
-          inputmode="tel"
-          required
-          autocomplete="tel"
-          placeholder="e.g. 09171234567"
-          class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          @input="form.contact_number = sanitizeContactNumber(form.contact_number)"
-        />
+        <div class="flex overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500">
+          <span class="inline-flex items-center border-r border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-600" aria-hidden="true">+63</span>
+          <input
+            id="profile-contact-number"
+            v-model="form.contact_number"
+            type="tel"
+            inputmode="numeric"
+            required
+            pattern="[0-9]{10}"
+            maxlength="10"
+            autocomplete="tel"
+            placeholder="9171234567"
+            title="Enter the 10-digit number after +63"
+            class="w-full border-0 px-3 py-2 focus:outline-none"
+            @input="form.contact_number = sanitizeContactNumber(form.contact_number)"
+          />
+        </div>
         <p class="mt-1 text-xs text-slate-500">
-          Required — digits only (spaces, +, - and parentheses are allowed). Evacuation centers use this number when your account is chosen as the center's contact person.
+          Required — enter exactly 10 digits after +63 (for example +63 917 123 4567). Evacuation centers use this number when your account is chosen as the center's contact person.
         </p>
       </div>
 
@@ -296,7 +302,7 @@ onMounted(async () => {
     form.first_name = data.first_name
     form.last_name = data.last_name
     form.email = data.email
-    form.contact_number = data.contact_number || ''
+    form.contact_number = localContactNumber(data.contact_number)
     avatarPreview.value = data.avatar || ''
   } finally {
     isLoading.value = false
@@ -313,10 +319,24 @@ function sanitizeName(value) {
   return (value || '').replace(/[^A-Za-zÀ-ÖØ-öø-ÿÑñ'’.\- ]/g, '')
 }
 
-// A contact number is digits plus the separators people type; letters and
-// other symbols are dropped as they are entered.
+// The profile field shows a fixed +63 prefix and accepts only the 10 digits
+// after it. Older records may store 0917... or +63917...; both are normalised
+// to the 10-digit local part for editing.
+function localContactNumber(value) {
+  let digits = (value || '').replace(/\D/g, '')
+  if (digits.startsWith('63') && digits.length === 12) digits = digits.slice(2)
+  else if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1)
+  return digits.slice(0, 10)
+}
+
 function sanitizeContactNumber(value) {
-  return (value || '').replace(/[^0-9+\-() ]/g, '')
+  return (value || '').replace(/\D/g, '').slice(0, 10)
+}
+
+function contactNumberError(value) {
+  if (!(value || '').trim()) return 'Contact number is required.'
+  if (!/^\d{10}$/.test(value)) return 'Enter exactly 10 digits after +63.'
+  return ''
 }
 
 // Django usernames: letters, digits and @ . + - _ only.
@@ -363,9 +383,10 @@ async function handleSave() {
     saveMessage.value = validationError
     return
   }
-  if (!(form.contact_number || '').trim()) {
+  const contactError = contactNumberError(form.contact_number)
+  if (contactError) {
     saveSuccess.value = false
-    saveMessage.value = 'Contact number is required.'
+    saveMessage.value = contactError
     return
   }
 
@@ -386,7 +407,7 @@ async function handleSave() {
     payload.append('first_name', form.first_name.trim())
     payload.append('last_name', form.last_name.trim())
     payload.append('email', (form.email || '').trim())
-    payload.append('contact_number', (form.contact_number || '').trim())
+    payload.append('contact_number', `+63${form.contact_number.replace(/\D/g, '')}`)
     if (avatarFile.value) payload.append('avatar', avatarFile.value)
     const response = await authApi.updateProfile(payload)
     avatarPreview.value = response.data.avatar || avatarPreview.value

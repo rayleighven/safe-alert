@@ -112,3 +112,29 @@ def clean_contact_number(value, label='Contact number'):
     if len(re.sub(r'\D', '', text)) < 7:
         raise serializers.ValidationError(f'{label} must contain at least 7 digits.')
     return text
+
+
+def clean_philippine_mobile_number(value, label='Contact number'):
+    """Return +63 plus ten digits, accepting legacy local mobile numbers.
+
+    Self-service profiles show a fixed +63 prefix and require the ten digits
+    after it. Older stored numbers such as 09171234567 are accepted and
+    converted to +639171234567 so existing users can still save their profile.
+    """
+    text = (value or '').strip()
+    if not text:
+        return ''
+    compact = re.sub(r'[\s\-()]', '', text)
+    if compact.startswith('+63'):
+        digits = compact[3:]
+    elif compact.startswith('63') and len(compact) == 12:
+        digits = compact[2:]
+    elif compact.startswith('0') and len(compact) == 11:
+        digits = compact[1:]
+    else:
+        digits = compact
+    if not re.fullmatch(r'\d{10}', digits):
+        raise serializers.ValidationError(
+            f'{label} must be +63 followed by exactly 10 digits (for example +639171234567).'
+        )
+    return f'+63{digits}'

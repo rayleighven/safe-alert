@@ -995,6 +995,38 @@ class AccountContactNumberTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['contact_number'], '09170009999')
 
+    def test_profile_contact_number_is_normalized_to_plus_63(self):
+        self.client.force_authenticate(self.secretary)
+
+        response = self.client.patch(
+            reverse('profile'),
+            {'contact_number': '+63 917 123 4567'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.json())
+        self.secretary.refresh_from_db()
+        self.assertEqual(self.secretary.contact_number, '+639171234567')
+
+    def test_profile_contact_number_must_have_exactly_ten_digits(self):
+        self.client.force_authenticate(self.secretary)
+
+        too_long = self.client.patch(
+            reverse('profile'),
+            {'contact_number': '+63 917 123 45678'},
+            format='json',
+        )
+        too_short = self.client.patch(
+            reverse('profile'),
+            {'contact_number': '+63 917 123 45'},
+            format='json',
+        )
+
+        self.assertEqual(too_long.status_code, 400)
+        self.assertIn('contact_number', too_long.json())
+        self.assertEqual(too_short.status_code, 400)
+        self.assertIn('contact_number', too_short.json())
+
 
 class UsernameChangeTests(TestCase):
     """A profile may rename itself once every 30 days."""
