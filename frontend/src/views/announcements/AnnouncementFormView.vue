@@ -1,110 +1,76 @@
 <template>
-  <div class="sa-legacy-page min-w-0 sm:min-h-screen sm:bg-slate-50">
-    <div class="sa-legacy-page-body w-full min-w-0 p-0 sm:p-6">
-      <h1 class="text-2xl font-bold text-slate-800 mb-6">
-        {{ isEditMode ? 'Edit Announcement' : 'New Announcement' }}
-      </h1>
+  <div class="min-w-0 space-y-5 pb-6">
+    <AppPageHeader
+      :title="isEditMode ? 'Edit announcement' : 'New announcement'"
+      description="Publish an official update for residents and barangay staff."
+      :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Announcements', to: { name: 'announcements' } }, { label: isEditMode ? 'Edit' : 'New' }]"
+    />
 
-      <form @submit.prevent="handleSubmit" class="space-y-4 rounded-xl bg-white p-4 shadow-sm sm:p-6">
+      <AppCard as="form" padding="lg" class="space-y-5" @submit.prevent="handleSubmit">
         <div v-if="isMdrrmo">
-          <label class="block text-sm font-medium text-slate-700 mb-1">Barangay</label>
-          <select
-            v-model="form.barangay"
-            required
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
+          <AppSelect v-model="form.barangay" label="Barangay" required>
             <option value="" disabled>Select Barangay</option>
             <option value="all">All Barangays</option>
             <option v-for="b in barangayOptions" :key="b.barangay_id" :value="b.barangay_id">{{ b.name }}</option>
-          </select>
+          </AppSelect>
         </div>
 
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Title</label>
-          <input
-            v-model="form.title"
-            type="text"
-            required
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
+        <AppInput v-model="form.title" label="Title" required maxlength="255" />
 
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Body</label>
-          <textarea
-            v-model="form.body"
-            required
-            rows="5"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          ></textarea>
-        </div>
+        <AppTextarea v-model="form.body" label="Body" required rows="5" />
 
-        <p class="text-xs leading-relaxed text-slate-500">
+        <p class="text-sm leading-relaxed text-ink-muted">
           The announcement is posted immediately. Its posting date is recorded automatically, and the Barangay Secretary can archive it when needed.
         </p>
 
-        <label class="sa-tap-inline flex items-center gap-2 text-sm">
+        <label class="sa-tap-inline flex items-center gap-2 text-sm text-ink-secondary">
           <input type="checkbox" v-model="form.is_public" /> Visible to Residents (public)
         </label>
 
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Image (optional)</label>
+          <p class="mb-1.5 text-sm font-semibold text-ink">Image (optional)</p>
           <div class="flex items-center gap-3">
-            <label for="announcement-image" class="sa-file-button inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
+            <label for="announcement-image" class="sa-file-button inline-flex min-h-10 cursor-pointer items-center rounded-md border border-line-strong px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-sunken focus-within:outline focus-within:outline-2 focus-within:outline-[color:var(--sa-focus)]">
               Choose Image
             </label>
             <input id="announcement-image" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleImageChange" />
-            <button v-if="imageFile" type="button" @click="handleRemoveImage" class="text-sm text-red-600 hover:text-red-700">
+            <button v-if="imageFile" type="button" @click="handleRemoveImage" class="min-h-10 rounded-md px-3 text-sm font-semibold text-danger hover:bg-danger-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)]">
               Remove
             </button>
           </div>
-          <p class="mt-1 text-xs text-slate-500">PNG, JPG, or WEBP. Maximum 5 MB.</p>
-          <p v-if="imageError" class="mt-1 text-xs text-red-600">{{ imageError }}</p>
+          <p class="mt-1 text-sm text-ink-muted">PNG, JPG, or WEBP. Maximum 5 MB.</p>
+          <AppAlert v-if="imageError" class="mt-2" tone="danger">{{ imageError }}</AppAlert>
         </div>
 
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Image URL</label>
-          <input
-            v-model="form.image_url"
-            type="url"
-            placeholder="https://example.com/announcement.jpg"
-            :disabled="!!imageFile"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
-            @input="handleImageUrlInput"
-          />
-          <p v-if="imageFile" class="mt-1 text-xs text-slate-500">An uploaded image takes priority — remove it above to use a URL instead.</p>
+          <AppInput v-model="form.image_url" label="Image URL" type="url" placeholder="https://example.com/announcement.jpg" :disabled="!!imageFile" hint="An uploaded image takes priority. Remove it above to use a URL instead." @input="handleImageUrlInput" />
         </div>
 
-        <div v-if="imagePreview" class="rounded-lg border border-slate-200 p-3">
-          <p class="mb-2 text-xs font-medium text-slate-500">Image Preview</p>
+        <AppCard v-if="imagePreview" padding="sm">
+          <p class="mb-2 text-sm font-semibold text-ink-muted">Image preview</p>
           <MediaImage :src="imagePreview" alt="Announcement preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
-        </div>
+        </AppCard>
 
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-2">Categories</label>
+          <p class="mb-2 text-sm font-semibold text-ink">Categories</p>
           <div class="flex gap-4 flex-wrap">
-            <label v-for="cat in categoryOptions" :key="cat" class="sa-tap-inline flex items-center gap-2 text-sm">
+            <label v-for="cat in categoryOptions" :key="cat" class="sa-tap-inline flex items-center gap-2 text-sm text-ink-secondary">
               <input type="checkbox" :value="cat" v-model="selectedCategories" /> {{ cat }}
             </label>
           </div>
         </div>
 
-        <p v-if="errorMessage" class="text-sm text-red-600">{{ errorMessage }}</p>
+        <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
         <div class="flex gap-3">
-          <button
-            type="submit"
-            :disabled="isSaving"
-            class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-medium rounded-lg px-4 py-2"
-          >
+          <AppButton type="submit" :loading="isSaving" :disabled="isSaving">
             {{ isSaving ? 'Saving...' : isEditMode ? 'Save Changes' : 'Post Announcement' }}
-          </button>
-          <router-link to="/announcements" class="sa-tap-inline rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-700 hover:bg-slate-300">
+          </AppButton>
+          <AppButton to="/announcements" variant="secondary">
             Cancel
-          </router-link>
+          </AppButton>
         </div>
-      </form>
-    </div>
+      </AppCard>
   </div>
 </template>
 
@@ -113,6 +79,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import MediaImage from '@/components/MediaImage.vue'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppInput from '@/components/ui/AppInput.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
+import AppTextarea from '@/components/ui/AppTextarea.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as coreApi from '@/services/coreApi'
 import { confirmAction } from '@/services/confirm'

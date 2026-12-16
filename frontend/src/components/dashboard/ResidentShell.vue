@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-screen bg-canvas text-ink">
+  <div class="sa-resident-theme min-h-screen bg-canvas text-ink">
     <a
       href="#resident-main"
       class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-ink focus:shadow-[var(--sa-shadow-2)]"
@@ -7,14 +7,14 @@
       Skip to content
     </a>
 
-    <header class="sticky top-0 z-30 border-b border-white/10 bg-navy text-ink-inverse shadow-[0_4px_18px_rgba(11,39,64,0.14)]">
+    <header class="sticky top-0 z-30 border-b border-white/10 bg-navy text-ink-inverse shadow-card">
       <div class="mx-auto flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-2.5 sm:gap-5 sm:px-6 lg:gap-7 lg:px-8 lg:py-3 2xl:px-12">
         <router-link
           :to="{ name: 'landing' }"
           class="flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:gap-3"
           aria-label="SAFE-ALERT landing page"
         >
-          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface shadow-sm">
             <img :src="logo" alt="" class="h-8 w-8 object-contain" />
           </span>
           <span class="leading-tight">
@@ -24,7 +24,7 @@
         </router-link>
 
         <!-- Desktop navigation mirrors the resident mobile tabs. -->
-        <nav class="hidden min-w-0 flex-1 items-center justify-between gap-1 rounded-2xl border border-white/10 bg-white/[0.06] p-1.5 lg:flex" aria-label="Resident sections">
+        <nav class="hidden min-w-0 flex-1 items-center justify-between gap-1 rounded-2xl border border-white/10 bg-surface/[0.06] p-1.5 lg:flex" aria-label="Resident sections">
           <router-link
             v-for="item in desktopLinks"
             :key="item.to"
@@ -265,7 +265,7 @@ async function confirmLogout() {
 }
 
 .res-nav-link[aria-current='page'] {
-  @apply bg-white text-navy-strong shadow-sm;
+  @apply bg-surface text-navy-strong shadow-sm;
 }
 
 .resident-account-menu-link {

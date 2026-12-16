@@ -1,107 +1,57 @@
 <template>
-  <div class="sa-legacy-page min-w-0 sm:min-h-screen sm:bg-slate-50">
-    <div class="sa-legacy-page-body w-full min-w-0 p-0 sm:p-6">
-      <h1 class="text-2xl font-bold text-slate-800 mb-6">
-        {{ isEditMode ? 'Edit Hazard Map Reference' : 'New Hazard Map Reference' }}
-      </h1>
+  <div class="min-w-0 space-y-5 pb-6">
+      <AppPageHeader :title="isEditMode ? 'Edit hazard map reference' : 'New hazard map reference'" description="Maintain a clearly sourced hazard map record for the barangay." :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Hazard Maps', to: { name: 'hazard-maps' } }, { label: isEditMode ? 'Edit' : 'New' }]" />
 
-      <form @submit.prevent="handleSubmit" class="space-y-4 rounded-xl bg-white p-4 shadow-sm sm:p-6">
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Map Title</label>
-          <input
-            v-model="form.map_title"
-            type="text"
-            required
-            placeholder="e.g. Baclayon Flood Hazard Map"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
+      <AppCard as="form" padding="lg" class="space-y-5" @submit.prevent="handleSubmit">
+        <AppInput v-model="form.map_title" label="Map title" required maxlength="255" placeholder="e.g. Baclayon Flood Hazard Map" />
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Hazard Type</label>
-            <select
-              v-model="form.hazard_type"
-              required
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
+          <AppSelect v-model="form.hazard_type" label="Hazard type" required>
               <option value="" disabled>Select</option>
               <option value="Flood">Flood</option>
               <option value="Storm Surge">Storm Surge</option>
               <option value="Landslide">Landslide</option>
               <option value="Earthquake">Earthquake</option>
               <option value="Other">Other</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Source</label>
-            <input
-              v-model="form.source"
-              type="text"
-              required
-              placeholder="e.g. PHIVOLCS, Barangay DRRM plan"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+            </AppSelect>
+          <AppInput v-model="form.source" label="Source" required placeholder="e.g. PHIVOLCS, Barangay DRRM plan" />
         </div>
 
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Map Image</label>
+          <p class="mb-1.5 text-sm font-semibold text-ink">Map image</p>
           <div class="flex items-center gap-3">
-            <label for="map-image" class="sa-file-button inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
+            <label for="map-image" class="sa-file-button inline-flex min-h-10 cursor-pointer items-center rounded-md border border-line-strong px-3 py-2 text-sm font-semibold text-ink-secondary transition-colors hover:bg-sunken focus-within:outline focus-within:outline-2 focus-within:outline-[color:var(--sa-focus)]">
               Choose Image
             </label>
             <input id="map-image" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleImageChange" />
-            <button v-if="imageFile" type="button" @click="handleRemoveImage" class="text-sm text-red-600 hover:text-red-700">
+            <AppButton v-if="imageFile" type="button" variant="ghost" size="sm" @click="handleRemoveImage">
               Remove
-            </button>
+            </AppButton>
           </div>
-          <p class="mt-1 text-xs text-slate-500">PNG, JPG, or WEBP. Maximum 5 MB.</p>
-          <p v-if="imageError" class="mt-1 text-xs text-red-600">{{ imageError }}</p>
+          <p class="mt-1 text-sm text-ink-muted">PNG, JPG, or WEBP. Maximum 5 MB.</p>
+          <AppAlert v-if="imageError" class="mt-2" tone="danger">{{ imageError }}</AppAlert>
         </div>
 
-        <div v-if="imagePreview" class="rounded-lg border border-slate-200 p-3">
-          <p class="mb-2 text-xs font-medium text-slate-500">Image Preview</p>
+        <AppCard v-if="imagePreview" padding="sm">
+          <p class="mb-2 text-sm font-semibold text-ink-muted">Image preview</p>
           <MediaImage :src="imagePreview" alt="Hazard map preview" class="h-40 w-full rounded-lg object-cover" @error="handlePreviewError" />
-        </div>
+        </AppCard>
 
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Map URL{{ mapUrlRequired ? '' : ' (optional)' }}</label>
-          <input
-            v-model="form.map_url"
-            type="url"
-            :required="mapUrlRequired"
-            placeholder="https://noah.up.edu.ph/..."
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <p class="mt-1 text-xs text-slate-500">Provide a map URL or upload an image.</p>
-        </div>
+        <AppInput v-model="form.map_url" label="Map URL" type="url" :required="mapUrlRequired" placeholder="https://noah.up.edu.ph/..." hint="Provide a map URL or upload an image." />
 
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Description (optional)</label>
-          <textarea
-            v-model="form.description"
-            rows="3"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          ></textarea>
-        </div>
+        <AppTextarea v-model="form.description" label="Description (optional)" rows="3" />
 
-        <p v-if="errorMessage" class="text-sm text-red-600">{{ errorMessage }}</p>
+        <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
         <div class="flex gap-3">
-          <button
-            type="submit"
-            :disabled="isSaving"
-            class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-medium rounded-lg px-4 py-2"
-          >
+          <AppButton type="submit" :disabled="isSaving" :loading="isSaving">
             {{ isSaving ? 'Saving...' : isEditMode ? 'Save Changes' : 'Add Map Reference' }}
-          </button>
-          <router-link to="/hazard-maps" class="sa-tap-inline rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-700 hover:bg-slate-300">
+          </AppButton>
+          <AppButton to="/hazard-maps" variant="secondary">
             Cancel
-          </router-link>
+          </AppButton>
         </div>
-      </form>
-    </div>
+      </AppCard>
   </div>
 </template>
 
@@ -111,6 +61,13 @@ import { useRoute, useRouter } from 'vue-router'
 import MediaImage from '@/components/MediaImage.vue'
 import * as mapsApi from '@/services/mapsApi'
 import { confirmAction } from '@/services/confirm'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppInput from '@/components/ui/AppInput.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
+import AppTextarea from '@/components/ui/AppTextarea.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
 
 const route = useRoute()
 const router = useRouter()

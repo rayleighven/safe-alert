@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div
-      class="sa-modal-overlay fixed inset-0 z-50 flex items-end justify-center bg-[rgba(16,26,36,0.55)] sm:items-center sm:p-6"
+      class="sa-modal-overlay fixed inset-0 z-50 flex items-end justify-center bg-[color:var(--sa-overlay)] sm:items-center sm:p-6"
       role="presentation"
       @click.self="requestClose"
     >

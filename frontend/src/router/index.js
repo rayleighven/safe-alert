@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { hasAnyRole, ROUTE_ROLES } from '@/services/permissions'
 
 const routes = [
   { path: '/', name: 'landing', component: () => import('@/views/auth/LandingView.vue'), meta: { requiresAuth: false } },
@@ -20,116 +21,116 @@ const routes = [
     path: '/dashboard',
     name: 'dashboard',
     component: () => import('@/views/DashboardView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.authenticated },
   },
   {
     path: '/profile',
     name: 'profile',
     component: () => import('@/views/auth/ProfileView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.authenticated },
   },
   {
     path: '/accounts',
     name: 'accounts',
     component: () => import('@/views/auth/AccountsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.secretary },
   },
   {
     path: '/households',
     name: 'households',
     component: () => import('@/views/households/HouseholdListView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.householdView },
   },
   {
     path: '/households/new',
     name: 'household-new',
     component: () => import('@/views/households/HouseholdFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.secretary },
   },
   {
     path: '/households/import',
     name: 'household-import',
     // Lazy-loaded: only the Barangay Secretary opens this page.
     component: () => import('@/views/households/RbiImportView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.secretary },
   },
   {
     path: '/households/:id/edit',
     name: 'household-edit',
     component: () => import('@/views/households/HouseholdFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.secretary },
   },
   {
     path: '/households/:id',
     name: 'household-detail',
     component: () => import('@/views/households/HouseholdDetailView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.householdView },
   },
   {
     path: '/evacuation-centers',
     name: 'evacuation-centers',
     component: () => import('@/views/evacuation-centers/EvacuationCenterListView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.centerView },
   },
   {
     path: '/evacuation-centers/new',
     name: 'evacuation-center-new',
     component: () => import('@/views/evacuation-centers/EvacuationCenterFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.centerCreate },
   },
   {
     path: '/evacuation-centers/:id/edit',
     name: 'evacuation-center-edit',
     component: () => import('@/views/evacuation-centers/EvacuationCenterFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.centerEdit },
   },
   {
     path: '/evacuation-centers/:id',
     name: 'evacuation-center-detail',
     component: () => import('@/views/evacuation-centers/EvacuationCenterDetailView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.centerView },
   },
   {
     path: '/announcements',
     name: 'announcements',
     component: () => import('@/views/announcements/AnnouncementListView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.announcementView },
   },
   {
     path: '/announcements/new',
     name: 'announcement-new',
     component: () => import('@/views/announcements/AnnouncementFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.announcementManage },
   },
   {
     path: '/announcements/:id/edit',
     name: 'announcement-edit',
     component: () => import('@/views/announcements/AnnouncementFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.announcementManage },
   },
   {
     path: '/sms-notifications',
     name: 'sms-notifications',
     component: () => import('@/views/announcements/SmsNotificationListView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.smsView },
   },
   {
     path: '/hazard-maps',
     name: 'hazard-maps',
     component: () => import('@/views/maps/HazardMapListView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.mapView },
   },
   {
     path: '/hazard-maps/new',
     name: 'hazard-map-new',
     component: () => import('@/views/maps/HazardMapFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.mapManage },
   },
   {
     path: '/hazard-maps/:id/edit',
     name: 'hazard-map-edit',
     component: () => import('@/views/maps/HazardMapFormView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.mapManage },
   },
   {
     path: '/hazard-maps/:id/preview',
@@ -137,40 +138,40 @@ const routes = [
     // Own page (not an overlay): the map gets the full width and its own
     // zoom/pan/full-screen controls.
     component: () => import('@/views/maps/HazardMapPreviewView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.mapView },
   },
   {
     path: '/hazard-maps/noah/:hazard',
     name: 'hazard-map-noah',
     // The built-in Project NOAH dataset, opened without creating a map record.
     component: () => import('@/views/maps/HazardMapInteractiveView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.mapView },
   },
   {
     path: '/hazard-maps/:id/interactive',
     name: 'hazard-map-interactive',
     // Lazy-loaded: pulls in MapLibre GL, which is large and only needed here.
     component: () => import('@/views/maps/HazardMapInteractiveView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.mapView },
   },
   {
     path: '/reports',
     name: 'reports',
     component: () => import('@/views/reports/ReportsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.reportView },
   },
   {
     path: '/archives',
     name: 'archives',
     component: () => import('@/views/ArchiveDashboardView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.secretary },
   },
   {
     path: '/audit-logs',
     name: 'audit-logs',
     // Secretary-only: the API also refuses every other role.
     component: () => import('@/views/auth/AuditLogView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.secretary },
   },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { requiresAuth: false, title: 'Page not found', description: 'The requested SAFE-ALERT page could not be found.' } },
 ]
@@ -198,9 +199,13 @@ const pageMeta = {
   'hazard-maps': ['Hazard Maps | SAFE-ALERT', 'View hazard map references for Baclayon, Bohol.'],
   'hazard-map-new': ['Add Hazard Map | SAFE-ALERT', 'Add a hazard map reference.'],
   'hazard-map-edit': ['Edit Hazard Map | SAFE-ALERT', 'Update a hazard map reference.'],
+  'hazard-map-preview': ['Hazard Map Preview | SAFE-ALERT', 'Preview a hazard map reference.'],
+  'hazard-map-noah': ['Project NOAH Hazard Map | SAFE-ALERT', 'Explore Project NOAH hazard information.'],
   'hazard-map-interactive': ['Interactive Hazard Map | SAFE-ALERT', 'Explore interactive hazard information.'],
   reports: ['Reports | SAFE-ALERT', 'View and download SAFE-ALERT reports.'],
   archives: ['Archives | SAFE-ALERT', 'View and restore archived records.'],
+  'household-import': ['Import Households | SAFE-ALERT', 'Import household records from the RBI workbook.'],
+  'audit-logs': ['Audit Logs | SAFE-ALERT', 'Review SAFE-ALERT account and security activity.'],
 }
 
 const router = createRouter({
@@ -214,28 +219,29 @@ router.afterEach((to) => {
   document.querySelector('meta[name="description"]')?.setAttribute('content', description)
 })
 
-router.beforeEach((to, from, next) => {
-  const authStore = useAuthStore()
-
+export function getRouteAccessDecision(to, authStore) {
   // A generated temporary password only unlocks the change-password screen.
   if (authStore.isAuthenticated && authStore.mustChangePassword) {
-    if (to.name === 'force-password-change') {
-      next()
-    } else {
-      next({ name: 'force-password-change' })
-    }
-    return
+    return to.name === 'force-password-change' ? null : { name: 'force-password-change' }
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    next({ name: 'login' })
+    return { name: 'login' }
+  } else if (to.meta.roles && !hasAnyRole(authStore.user, to.meta.roles)) {
+    return authStore.user?.role ? { name: 'dashboard' } : { name: 'not-found' }
   } else if (['access-select', 'login'].includes(to.name) && authStore.isAuthenticated) {
-    next({ name: 'dashboard' })
+    return { name: 'dashboard' }
   } else if (to.name === 'login' && !to.query.access) {
-    next({ name: 'access-select' })
-  } else {
-    next()
+    return { name: 'access-select' }
   }
+
+  return null
+}
+
+router.beforeEach((to, _from, next) => {
+  const decision = getRouteAccessDecision(to, useAuthStore())
+  if (decision) next(decision)
+  else next()
 })
 
 export default router

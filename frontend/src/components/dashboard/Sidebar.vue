@@ -143,6 +143,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { getPermissions } from '@/services/permissions'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import MediaImage from '@/components/MediaImage.vue'
@@ -151,14 +152,14 @@ const authStore = useAuthStore()
 const router = useRouter()
 const showLogoutConfirm = ref(false)
 
-const role = computed(() => authStore.user?.role)
+const permissions = computed(() => getPermissions(authStore.user))
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'User')
 const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase() || 'U')
 
-const canViewHouseholds = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident'].includes(role.value))
-const canViewSmsBroadcasts = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod', 'MDRRMO Officer'].includes(role.value))
-const canViewReports = computed(() => ['Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident'].includes(role.value))
-const isSecretary = computed(() => role.value === 'Barangay Secretary')
+const canViewHouseholds = computed(() => permissions.value.canViewHouseholds)
+const canViewSmsBroadcasts = computed(() => permissions.value.canViewSms)
+const canViewReports = computed(() => permissions.value.canViewReports)
+const isSecretary = computed(() => permissions.value.isSecretary)
 
 async function confirmLogout() {
   showLogoutConfirm.value = false

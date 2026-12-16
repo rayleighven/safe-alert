@@ -4,6 +4,12 @@ import { useAuthStore } from '@/stores/auth'
 import * as reportsApi from '@/services/reportsApi'
 import * as coreApi from '@/services/coreApi'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppModal from '@/components/ui/AppModal.vue'
+import AppEmptyState from '@/components/ui/AppEmptyState.vue'
 import ResidentCard from '@/components/resident/ResidentCard.vue'
 
 const authStore = useAuthStore()
@@ -109,97 +115,69 @@ onMounted(async () => {
 <template>
   <div class="min-w-0 space-y-6 pb-6">
     <!-- Breadcrumb & Header -->
-    <header class="space-y-3">
-      <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
-        <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-        <span class="text-slate-800">Reports</span>
-      </nav>
-
-      <div>
-        <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Preparedness Reports</h1>
-        <p class="mt-1 text-sm font-medium text-slate-500">
-          Generate official PDF documentation, household vulnerability assessments, and center readiness audits.
-        </p>
-      </div>
-    </header>
+    <AppPageHeader title="Preparedness reports" description="Generate official PDF documentation, household vulnerability assessments, and center readiness audits." :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Reports' }]" />
 
     <!-- Error Banner -->
-    <div v-if="errorMessage" class="rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-semibold text-red-700" role="alert">
-      {{ errorMessage }}
-    </div>
+    <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
     <!-- MDRRMO Officer: pick which barangay the report is for -->
-    <section v-if="isMdrrmo" class="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-6">
+    <AppCard v-if="isMdrrmo" padding="lg" class="bg-info-soft">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">Report barangay</h2>
-          <p class="mt-1 text-xs text-slate-600">
+          <h2 class="text-sm font-bold text-ink">Report barangay</h2>
+          <p class="mt-1 text-xs text-ink-secondary">
             Print the municipality-wide report or choose one barangay to use its own letterhead and records.
           </p>
         </div>
         <div class="w-full sm:w-auto sm:min-w-[16rem]">
           <label for="report-barangay" class="sr-only">Report barangay</label>
-          <select
-            id="report-barangay"
-            v-model="selectedBarangayId"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-          >
+          <AppSelect id="report-barangay" v-model="selectedBarangayId" aria-label="Report barangay">
             <option value="">All Barangays</option>
             <option v-for="barangay in barangays" :key="barangay.barangay_id" :value="barangay.barangay_id">
               {{ barangay.name }}
             </option>
-          </select>
+          </AppSelect>
         </div>
       </div>
-    </section>
+    </AppCard>
 
     <!-- Reports Grid / Sections -->
     <div class="grid gap-4 md:grid-cols-2">
       <!-- Household Report Section -->
-      <section v-if="canViewHouseholdReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" :class="canViewCenterReport ? '' : 'md:col-span-2'">
+      <AppCard v-if="canViewHouseholdReport" class="p-5 sm:p-6" :class="canViewCenterReport ? '' : 'md:col-span-2'">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-          <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
+          <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-navy-soft text-navy ring-1 ring-navy-line">
             <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m7-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 9v-1a4 4 0 0 0-3-3.87m-1-12a4 4 0 0 1 0 7.75" />
             </svg>
           </span>
           <div class="min-w-0 flex-1">
-            <h2 class="text-base font-bold text-slate-900">Household Readiness Report</h2>
-            <p class="mt-1 text-sm leading-relaxed text-slate-500">
+            <h2 class="text-base font-bold text-ink">Household Readiness Report</h2>
+            <p class="mt-1 text-sm leading-relaxed text-ink-muted">
               Complete inventory including household number, head of family, purok, member count, and prototype CART screening fields. The prototype scores are not validated risk probabilities or evacuation recommendations.
             </p>
 
             <div class="mt-4 flex flex-wrap items-center gap-3">
               <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-                <label for="priority-filter" class="text-xs font-bold uppercase tracking-wider text-slate-600">Filter priority:</label>
-                <select
-                  id="priority-filter"
-                  v-model="householdPriorityFilter"
-                  class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none sm:w-auto"
-                >
+                <label for="priority-filter" class="text-xs font-bold uppercase tracking-wider text-ink-secondary">Filter priority:</label>
+                <AppSelect id="priority-filter" v-model="householdPriorityFilter" aria-label="Filter household report by priority" class="sm:w-auto">
                   <option value="">All Priorities</option>
                   <option value="High">High Priority Only</option>
                   <option value="Medium">Medium Priority Only</option>
                   <option value="Low">Low Priority Only</option>
-                </select>
+                </AppSelect>
               </div>
 
               <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-                <label for="household-layout" class="text-xs font-bold uppercase tracking-wider text-slate-600">Print layout:</label>
-                <select
-                  id="household-layout"
-                  v-model="householdLayout"
-                  class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none sm:w-auto"
-                >
+                <label for="household-layout" class="text-xs font-bold uppercase tracking-wider text-ink-secondary">Print layout:</label>
+                <AppSelect id="household-layout" v-model="householdLayout" aria-label="Household report print layout" class="sm:w-auto">
                   <option value="full">Full details</option>
                   <option value="names">Names &amp; puroks only</option>
-                </select>
+                </AppSelect>
               </div>
 
-              <button
-                type="button"
-                class="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-blue-300 transition-colors"
+              <AppButton
+                size="sm"
                 :disabled="loading.household"
                 @click="handlePreview('household')"
               >
@@ -208,30 +186,29 @@ onMounted(async () => {
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                 </svg>
                 <span>{{ loading.household ? 'Preparing preview…' : 'Preview PDF' }}</span>
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
-      </section>
+      </AppCard>
 
       <!-- Evacuation Center Report Section -->
-      <section v-if="canViewCenterReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" :class="canViewHouseholdReport ? '' : 'md:col-span-2'">
+      <AppCard v-if="canViewCenterReport" class="p-5 sm:p-6" :class="canViewHouseholdReport ? '' : 'md:col-span-2'">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-          <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100">
+          <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ochre-soft text-ochre-strong ring-1 ring-ochre-line">
             <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="m3 10 9-6 9 6v10H3V10Zm6 10v-6h6v6" />
             </svg>
           </span>
           <div class="min-w-0 flex-1">
-            <h2 class="text-base font-bold text-slate-900">Evacuation Center Report</h2>
-            <p class="mt-1 text-sm leading-relaxed text-slate-500">
+            <h2 class="text-base font-bold text-ink">Evacuation Center Report</h2>
+            <p class="mt-1 text-sm leading-relaxed text-ink-muted">
               Shelter status, assigned facilities, maximum person capacity, live occupancy rates, and facility coordinator contacts.
             </p>
 
             <div class="mt-4">
-              <button
-                type="button"
-                class="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-blue-300 transition-colors"
+              <AppButton
+                size="sm"
                 :disabled="loading.center"
                 @click="handlePreview('center')"
               >
@@ -240,11 +217,11 @@ onMounted(async () => {
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                 </svg>
                 <span>{{ loading.center ? 'Preparing preview…' : 'Preview PDF' }}</span>
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
-      </section>
+      </AppCard>
 
       <!-- Resident Household Report -->
       <ResidentCard
@@ -259,63 +236,37 @@ onMounted(async () => {
         </AppButton>
       </ResidentCard>
 
-      <p
+      <div
         v-if="!canViewHouseholdReport && !canViewCenterReport && !isResident"
-        class="rounded-2xl border border-slate-200/80 bg-white p-8 text-center text-xs text-slate-500 shadow-card"
+        class="md:col-span-2"
       >
-        No printable reports are currently available for your account role.
-      </p>
+        <AppEmptyState title="No reports available" description="No printable reports are currently available for your account role." />
+      </div>
     </div>
 
     <!-- PDF Modal Viewer -->
-    <Teleport to="body">
-      <div
-        v-if="preview"
-        class="sa-modal-overlay sa-modal-overlay--centered fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 backdrop-blur-xs sm:p-5"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="report-preview-title"
-        @keydown.esc="closePreview"
-        @click.self="closePreview"
-      >
-        <section class="flex h-[95vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:h-[90vh]">
-          <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
-            <div class="min-w-0">
-              <h2 id="report-preview-title" class="truncate text-base font-bold text-slate-900">{{ preview.title }} Preview</h2>
-              <p class="text-xs text-slate-500">Review document details before saving.</p>
-            </div>
+    <AppModal v-if="preview" :title="`${preview.title} preview`" description="Review document details before saving." size="xl" @close="closePreview">
+          <div class="flex h-[70vh] flex-col overflow-hidden sm:h-[72vh]">
+          <header class="mb-3 flex flex-wrap items-center justify-end gap-3">
             <div class="flex shrink-0 items-center gap-2">
               <a
                 :href="preview.objectUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="sa-tap-inline inline-flex min-h-9 items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                class="sa-tap-inline inline-flex min-h-9 items-center rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:bg-sunken"
               >
                 Open in tab
               </a>
-              <button
-                type="button"
-                class="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
-                @click="downloadPreview"
-              >
+              <AppButton size="sm" @click="downloadPreview">
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
                 </svg>
                 <span>Download PDF</span>
-              </button>
-              <button
-                type="button"
-                class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-800"
-                aria-label="Close report preview"
-                @click="closePreview"
-              >
-                <span aria-hidden="true" class="text-xl leading-none">&times;</span>
-              </button>
+              </AppButton>
             </div>
           </header>
-          <iframe :src="preview.objectUrl" :title="`${preview.title} PDF preview`" class="min-h-0 flex-1 bg-slate-100" />
-        </section>
-      </div>
-    </Teleport>
+          <iframe :src="preview.objectUrl" :title="`${preview.title} PDF preview`" class="min-h-0 flex-1 bg-sunken" />
+          </div>
+    </AppModal>
   </div>
 </template>

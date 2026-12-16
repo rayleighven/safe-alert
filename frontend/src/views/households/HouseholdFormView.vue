@@ -137,19 +137,19 @@
               </div>
 
               <div v-if="isHeadMember(member)">
-                <label class="form-label">Email <span class="text-red-600">*</span></label>
+                <label class="form-label">Email <span class="text-danger">*</span></label>
                 <input v-model="member.email" type="email" required class="form-input" />
                 <p class="mt-1.5 text-sm text-ink-muted">Required for the head of family.</p>
               </div>
               <div v-else>
-                <label class="form-label">Email <span class="font-normal text-slate-400">(optional)</span></label>
+                <label class="form-label">Email <span class="font-normal text-ink-faint">(optional)</span></label>
                 <input v-model="member.email" type="email" class="form-input" />
               </div>
 
               <div>
                 <label class="form-label">
                   Contact number
-                  <span v-if="!isHeadMember(member)" class="font-normal text-slate-400">(optional)</span>
+                  <span v-if="!isHeadMember(member)" class="font-normal text-ink-faint">(optional)</span>
                 </label>
                 <input
                   v-model="member.contact_number"
@@ -181,7 +181,7 @@
 
               <div>
                 <label class="form-label">Age</label>
-                <input :value="member.age ?? ''" type="number" readonly class="form-input bg-slate-50 text-slate-500" />
+                <input :value="member.age ?? ''" type="number" readonly class="form-input bg-sunken text-ink-muted" />
               </div>
 
               <div>
@@ -194,7 +194,7 @@
               </div>
 
               <div class="sm:col-span-2 lg:col-span-3">
-                <label class="form-label">Occupation <span class="font-normal text-slate-400">(optional)</span></label>
+                <label class="form-label">Occupation <span class="font-normal text-ink-faint">(optional)</span></label>
                 <input v-model="member.occupation" class="form-input" />
               </div>
             </div>

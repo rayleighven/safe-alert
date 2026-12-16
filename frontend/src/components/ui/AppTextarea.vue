@@ -1,12 +1,12 @@
 <template>
   <div class="min-w-0">
-    <label v-if="label" :for="fieldId" :class="labelBase">
+    <label v-if="label" :for="localId" :class="labelBase">
       {{ label }}<span v-if="required" class="ml-0.5 text-danger" aria-hidden="true">*</span>
       <span v-if="required" class="sr-only">(required)</span>
     </label>
 
     <textarea
-      :id="fieldId"
+      :id="localId"
       :value="modelValue"
       :rows="rows"
       :placeholder="placeholder"

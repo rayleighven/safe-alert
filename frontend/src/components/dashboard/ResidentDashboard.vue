@@ -11,7 +11,7 @@
       <span class="absolute inset-x-0 top-0 h-0.5 bg-ochre" aria-hidden="true" />
 
       <div class="max-w-xl px-5 py-7 sm:px-7 sm:py-9">
-        <p class="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-ink-inverse">
+        <p class="inline-flex items-center gap-2 rounded-full border border-white/25 bg-surface/10 px-3 py-1 text-xs font-semibold tracking-wide text-ink-inverse">
           <span class="h-1.5 w-1.5 rounded-full bg-ochre" aria-hidden="true" />
           {{ locationLabel }}
         </p>

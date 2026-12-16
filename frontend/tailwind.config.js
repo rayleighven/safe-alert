@@ -31,6 +31,7 @@ export default {
         navy: {
           DEFAULT: 'var(--sa-navy)',
           strong: 'var(--sa-navy-strong)',
+          hover: 'var(--sa-navy-hover)',
           soft: 'var(--sa-navy-soft)',
           line: 'var(--sa-navy-line)',
           chrome: 'var(--sa-chrome)',
@@ -43,18 +44,26 @@ export default {
         },
         ok: {
           DEFAULT: 'var(--sa-ok)',
+          hover: 'var(--sa-ok-hover)',
           soft: 'var(--sa-ok-soft)',
           line: 'var(--sa-ok-line)',
         },
         danger: {
           DEFAULT: 'var(--sa-danger)',
+          hover: 'var(--sa-danger-hover)',
           soft: 'var(--sa-danger-soft)',
           line: 'var(--sa-danger-line)',
         },
         info: {
           DEFAULT: 'var(--sa-info)',
+          hover: 'var(--sa-info-hover)',
           soft: 'var(--sa-info-soft)',
           line: 'var(--sa-info-line)',
+        },
+        severity: {
+          low: 'var(--sa-severity-low)',
+          moderate: 'var(--sa-severity-moderate)',
+          high: 'var(--sa-severity-high)',
         },
         // Legacy brand ramp, retained so existing utility classes keep working.
         brand: {

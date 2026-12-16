@@ -1,94 +1,50 @@
 <template>
-  <main class="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
-    <section class="w-full max-w-lg">
-      <div class="mb-5 flex items-center gap-3">
-        <img :src="safeAlertLogo" alt="" class="h-10 w-10 rounded-lg object-contain" />
-        <div>
-          <p class="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">SAFE-ALERT</p>
-          <p class="text-xs font-medium text-slate-500">Baclayon, Bohol</p>
+  <AuthCenteredShell>
+    <AppCard padding="lg">
+      <AppBadge tone="ochre">Account security</AppBadge>
+      <h1 class="mt-4 text-2xl font-bold tracking-tight text-ink sm:text-3xl">Choose your own password</h1>
+      <p class="mt-2 text-base leading-relaxed text-ink-muted">
+        Your account still uses the temporary password issued by your Barangay Secretary. Replace it now to unlock the rest of SAFE-ALERT.
+      </p>
+
+      <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
+        <AppInput
+          v-model="form.current_password"
+          field-id="current-password"
+          :type="showPasswords ? 'text' : 'password'"
+          label="Temporary password"
+          autocomplete="current-password"
+          required
+        >
+          <template #suffix>
+            <button type="button" class="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]" :aria-label="showPasswords ? 'Hide passwords' : 'Show passwords'" @click="showPasswords = !showPasswords">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S5.8 6 12 6s9.5 6 9.5 6-3.3 6-9.5 6S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+            </button>
+          </template>
+        </AppInput>
+
+        <AppInput v-model="form.new_password" field-id="new-password" :type="showPasswords ? 'text' : 'password'" label="New password" autocomplete="new-password" required />
+        <div v-if="form.new_password" class="-mt-2">
+          <div class="flex items-center justify-between text-sm">
+            <span class="font-medium text-ink-muted">Password strength</span>
+            <span :class="passwordStrength.textClass" class="font-semibold">{{ passwordStrength.label }}</span>
+          </div>
+          <div class="mt-2 flex gap-1.5" aria-hidden="true">
+            <span v-for="level in 4" :key="level" :class="level <= passwordStrength.score ? passwordStrength.barClass : 'bg-line'" class="h-2 flex-1 rounded-full" />
+          </div>
+          <p class="mt-2 text-sm text-ink-muted">Use 12+ characters with uppercase, lowercase, a number, and a symbol.</p>
         </div>
-      </div>
+        <AppInput v-model="form.confirm_password" field-id="confirm-password" :type="showPasswords ? 'text' : 'password'" label="Confirm new password" autocomplete="new-password" required />
 
-      <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100" aria-hidden="true">
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="10" rx="2" /><path stroke-linecap="round" d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
-        </div>
-        <h1 class="mt-4 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Choose your own password</h1>
-        <p class="mt-2 text-sm leading-6 text-slate-600">
-          Your account still uses the temporary password issued by your Barangay Secretary.
-          Replace it now to unlock the rest of SAFE-ALERT.
-        </p>
-
-        <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
-          <div>
-            <label for="current-password" class="mb-1 block text-sm font-medium text-slate-700">Temporary password <span class="text-red-600">*</span></label>
-            <div class="relative">
-              <input
-                id="current-password"
-                v-model="form.current_password"
-                :type="showPasswords ? 'text' : 'password'"
-                required
-                autocomplete="current-password"
-                class="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-11 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-              />
-              <button type="button" class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600" :aria-label="showPasswords ? 'Hide passwords' : 'Show passwords'" @click="showPasswords = !showPasswords">
-                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S5.8 6 12 6s9.5 6 9.5 6-3.3 6-9.5 6S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label for="new-password" class="mb-1 block text-sm font-medium text-slate-700">New password <span class="text-red-600">*</span></label>
-            <input
-              id="new-password"
-              v-model="form.new_password"
-              :type="showPasswords ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-            />
-            <div v-if="form.new_password" class="mt-3">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-medium text-slate-600">Password strength</span>
-                <span :class="passwordStrength.textClass" class="font-semibold">{{ passwordStrength.label }}</span>
-              </div>
-              <div class="mt-1.5 flex gap-1" aria-hidden="true">
-                <span v-for="level in 4" :key="level" :class="level <= passwordStrength.score ? passwordStrength.barClass : 'bg-slate-200'" class="h-1.5 flex-1 rounded-full" />
-              </div>
-              <p class="mt-2 text-xs text-slate-500">Use 12+ characters with uppercase, lowercase, a number, and a symbol.</p>
-            </div>
-          </div>
-
-          <div>
-            <label for="confirm-password" class="mb-1 block text-sm font-medium text-slate-700">Confirm new password <span class="text-red-600">*</span></label>
-            <input
-              id="confirm-password"
-              v-model="form.confirm_password"
-              :type="showPasswords ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-
-          <p v-if="errorMessage" class="text-sm text-red-600" role="alert">{{ errorMessage }}</p>
-          <p v-if="successMessage" class="text-sm font-medium text-emerald-700" role="status">{{ successMessage }}</p>
-
-          <button
-            type="submit"
-            :disabled="isSubmitting || !!successMessage"
-            class="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
-          >
-            {{ isSubmitting ? 'Saving...' : 'Set new password' }}
-          </button>
-        </form>
-
-        <button type="button" class="mt-4 text-xs font-semibold text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline" @click="signOut">
-          Sign out instead
-        </button>
-      </div>
-    </section>
-  </main>
+        <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
+        <AppAlert v-if="successMessage" tone="ok" role="status">{{ successMessage }}</AppAlert>
+        <AppButton type="submit" block :disabled="!!successMessage" :loading="isSubmitting">
+          {{ isSubmitting ? 'Saving...' : 'Set new password' }}
+        </AppButton>
+      </form>
+      <AppButton type="button" variant="ghost" class="mt-3" @click="signOut">Sign out instead</AppButton>
+    </AppCard>
+  </AuthCenteredShell>
 </template>
 
 <script setup>
@@ -96,7 +52,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as authApi from '@/services/authApi'
 import { useAuthStore } from '@/stores/auth'
-import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
+import AuthCenteredShell from '@/components/auth/AuthCenteredShell.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppBadge from '@/components/ui/AppBadge.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppInput from '@/components/ui/AppInput.vue'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -114,10 +75,10 @@ const passwordStrength = computed(() => {
   const passed = checks.filter(Boolean).length
   const score = passed <= 1 ? 1 : passed <= 2 ? 2 : passed <= 3 ? 3 : 4
   const levels = [
-    { label: 'Weak', barClass: 'bg-red-500', textClass: 'text-red-600' },
-    { label: 'Fair', barClass: 'bg-amber-500', textClass: 'text-amber-600' },
-    { label: 'Good', barClass: 'bg-blue-500', textClass: 'text-blue-600' },
-    { label: 'Strong', barClass: 'bg-emerald-500', textClass: 'text-emerald-600' },
+    { label: 'Weak', barClass: 'bg-danger', textClass: 'text-danger' },
+    { label: 'Fair', barClass: 'bg-ochre', textClass: 'text-ochre-strong' },
+    { label: 'Good', barClass: 'bg-info', textClass: 'text-info' },
+    { label: 'Strong', barClass: 'bg-ok', textClass: 'text-ok' },
   ]
   return { score, ...levels[score - 1] }
 })

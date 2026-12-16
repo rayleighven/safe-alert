@@ -395,7 +395,7 @@
                     <li
                       v-for="flag in memberFlags(member)"
                       :key="flag"
-                      class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
+                      class="rounded-full border border-ochre-line bg-ochre-soft px-2.5 py-1 text-xs font-medium text-ochre-strong"
                     >
                       {{ flag }}
                     </li>

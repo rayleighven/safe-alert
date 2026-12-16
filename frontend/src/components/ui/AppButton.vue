@@ -47,11 +47,11 @@ const baseClass =
   'disabled:cursor-not-allowed disabled:opacity-55'
 
 const variants = {
-  primary: 'bg-navy text-ink-inverse shadow-card hover:bg-navy-strong active:translate-y-px',
+  primary: 'bg-navy text-ink-inverse shadow-card hover:bg-navy-hover active:translate-y-px',
   secondary: 'border border-line-strong bg-surface text-ink hover:border-ink-faint hover:bg-sunken',
   ghost: 'text-ink-secondary hover:bg-sunken hover:text-ink',
   subtle: 'bg-navy-soft text-navy hover:bg-navy-line',
-  danger: 'bg-danger text-ink-inverse shadow-card hover:bg-[#8f191d] active:translate-y-px',
+  danger: 'bg-danger text-ink-inverse shadow-card hover:bg-danger-hover active:translate-y-px',
   ochre: 'bg-ochre text-ink-inverse shadow-card hover:bg-ochre-strong active:translate-y-px',
 }
 

@@ -450,102 +450,62 @@
       </p>
     </section>
 
-    <!-- Quick Map Preview Modal Lightbox -->
-    <Teleport to="body">
-      <div
-        v-if="previewMap"
-        class="sa-modal-overlay sa-modal-overlay--centered fixed inset-0 z-50 flex items-center justify-center bg-[rgba(16,26,36,0.72)] p-3 sm:p-6"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dashboard-map-preview-title"
-        @click.self="closeMapPreview"
-      >
-        <section class="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--sa-shadow-2)]">
-          <!-- Modal Header -->
-          <header class="flex items-center justify-between gap-4 border-b border-line px-5 py-3.5">
-            <div class="flex min-w-0 items-center gap-3">
-              <AppBadge :tone="hazardTone(previewMap.hazard_type)" class="shrink-0">{{ previewMap.hazard_type }}</AppBadge>
-              <div class="min-w-0">
-                <h2 id="dashboard-map-preview-title" class="truncate text-lg font-semibold text-ink">{{ previewMap.map_title }}</h2>
-                <p class="text-xs text-ink-muted">Source: {{ previewMap.source }} · Official hazard reference</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
-              aria-label="Close preview"
-              @click="closeMapPreview"
-            >
-              <span aria-hidden="true" class="text-2xl leading-none">&times;</span>
-            </button>
-          </header>
-
-          <!-- Modal Body / Map Image Display -->
-          <div class="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-navy-strong/95 p-4">
-            <div v-if="previewMap.map_image" class="relative flex max-h-full max-w-full items-center justify-center">
-              <MediaImage
-                :src="previewMap.map_image"
-                :alt="`${previewMap.map_title} high resolution map preview`"
-                class="max-h-[62vh] w-auto max-w-full rounded-md object-contain ring-1 ring-white/10"
-              />
-            </div>
-            <div v-else class="max-w-md rounded-lg border border-line bg-surface p-8 text-center">
-              <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-md border border-navy-line bg-navy-soft text-navy">
-                <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="m9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Zm0-15v15m6-12v15" />
-                </svg>
-              </div>
-              <h3 class="text-base font-semibold text-ink">Map graphic not attached</h3>
-              <p class="mt-1 text-sm leading-relaxed text-ink-muted">
-                This entry is cataloged as a digital reference. You can launch the interactive GIS layer or visit the source repository.
-              </p>
-            </div>
-
-            <!-- Severity Legend Pill in Preview -->
-            <div class="mt-3 flex items-center gap-4 rounded-full border border-white/15 bg-[rgba(16,26,36,0.8)] px-4 py-1.5 text-xs text-white">
-              <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/70">Severity</span>
-              <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-[#facc15]" aria-hidden="true" /> Low</span>
-              <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-[#fb923c]" aria-hidden="true" /> Medium</span>
-              <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-[#ef4444]" aria-hidden="true" /> High</span>
-            </div>
-          </div>
-
-          <!-- Modal Footer Details & Navigation Options -->
-          <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-5 py-3.5">
-            <div class="min-w-0 max-w-md">
-              <p v-if="previewMap.description" class="line-clamp-2 text-sm leading-relaxed text-ink-secondary">
-                {{ previewMap.description }}
-              </p>
-              <p v-else class="text-sm text-ink-faint">
-                Official hazard boundary data verified for Baclayon, Bohol.
-              </p>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2.5">
-              <AppButton variant="secondary" @click="closeMapPreview">Close preview</AppButton>
-
-              <AppButton v-if="previewMap.map_url" variant="ghost" :href="previewMap.map_url" target="_blank" rel="noopener noreferrer">
-                <span>Open external link</span>
-                <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                  <path d="M11 3a1 1 0 100 2h2.586l-6.293 6.293a1 1 0 101.414 1.414L15 6.414V9a1 1 0 102 0V4a1 1 0 00-1-1h-5z" />
-                  <path d="M5 5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-3a1 1 0 10-2 0v3H5V7h3a1 1 0 000-2H5z" />
-                </svg>
-              </AppButton>
-
-              <AppButton v-if="isInteractiveNoahMap(previewMap)" variant="ochre" :to="{ name: 'hazard-map-interactive', params: { id: previewMap.map_id } }" @click="closeMapPreview">
-                <span>Launch interactive map</span>
-                <span aria-hidden="true">→</span>
-              </AppButton>
-            </div>
-          </footer>
-        </section>
+    <AppModal
+      v-if="previewMap"
+      :title="previewMap.map_title"
+      :description="`Source: ${previewMap.source} · Official hazard reference`"
+      size="xl"
+      @close="closeMapPreview"
+    >
+      <div class="mb-3">
+        <AppBadge :tone="hazardTone(previewMap.hazard_type)">{{ previewMap.hazard_type }}</AppBadge>
       </div>
-    </Teleport>
+      <div class="flex min-h-[40vh] flex-col items-center justify-center gap-4 rounded-md bg-navy-strong p-4 sm:min-h-[52vh]">
+        <MediaImage
+          v-if="previewMap.map_image"
+          :src="previewMap.map_image"
+          :alt="`${previewMap.map_title} high resolution map preview`"
+          class="max-h-[58vh] w-auto max-w-full rounded-md object-contain ring-1 ring-white/10"
+        />
+        <div v-else class="max-w-md rounded-lg border border-line bg-surface p-8 text-center">
+          <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-md border border-navy-line bg-navy-soft text-navy">
+            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="m9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Zm0-15v15m6-12v15" />
+            </svg>
+          </div>
+          <h3 class="text-base font-semibold text-ink">Map graphic not attached</h3>
+          <p class="mt-1 text-sm leading-relaxed text-ink-muted">This entry is cataloged as a digital reference. You can launch the interactive GIS layer or visit the source repository.</p>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-full border border-white/15 bg-[color:var(--sa-overlay-strong)] px-4 py-2 text-xs text-white">
+          <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/70">Severity</span>
+          <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-severity-low" aria-hidden="true" /> Low</span>
+          <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-severity-moderate" aria-hidden="true" /> Medium</span>
+          <span class="flex items-center gap-1.5 font-medium"><span class="h-2.5 w-2.5 rounded-sm bg-severity-high" aria-hidden="true" /> High</span>
+        </div>
+      </div>
+      <p class="mt-4 text-sm leading-relaxed text-ink-secondary">
+        {{ previewMap.description || 'Official hazard boundary data verified for Baclayon, Bohol.' }}
+      </p>
+      <template #footer>
+        <AppButton variant="secondary" @click="closeMapPreview">Close preview</AppButton>
+        <AppButton v-if="previewMap.map_url" variant="ghost" :href="previewMap.map_url" target="_blank" rel="noopener noreferrer">
+          <span>Open external link</span>
+          <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path d="M11 3a1 1 0 100 2h2.586l-6.293 6.293a1 1 0 101.414 1.414L15 6.414V9a1 1 0 102 0V4a1 1 0 00-1-1h-5z" />
+            <path d="M5 5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-3a1 1 0 10-2 0v3H5V7h3a1 1 0 000-2H5z" />
+          </svg>
+        </AppButton>
+        <AppButton v-if="isInteractiveNoahMap(previewMap)" variant="ochre" :to="{ name: 'hazard-map-interactive', params: { id: previewMap.map_id } }" @click="closeMapPreview">
+          <span>Launch interactive map</span>
+          <span aria-hidden="true">→</span>
+        </AppButton>
+      </template>
+    </AppModal>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as householdsApi from '@/services/householdsApi'
@@ -554,6 +514,7 @@ import * as announcementsApi from '@/services/announcementsApi'
 import * as mapsApi from '@/services/mapsApi'
 import * as dashboardApi from '@/services/dashboardApi'
 import { listResults } from '@/services/api'
+import { getPermissions } from '@/services/permissions'
 import { NOAH_HAZARD_LAYERS } from '@/services/noahHazardLayers'
 import {
   CONFIDENCE_EXPLANATION,
@@ -567,6 +528,7 @@ import MediaImage from '@/components/MediaImage.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppModal from '@/components/ui/AppModal.vue'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 import AppProgress from '@/components/ui/AppProgress.vue'
 import DashboardActionIcon from '@/components/dashboard/DashboardActionIcon.vue'
@@ -585,6 +547,7 @@ const loadIssues = ref([])
 const isLoading = ref(true)
 
 const role = computed(() => authStore.user?.role)
+const permissions = computed(() => getPermissions(authStore.user))
 const roleDescriptions = {
   'Barangay Secretary': 'Coordinate barangay readiness, household records, and emergency updates.',
   'BDRRMC Chairperson': 'Keep evacuation centers and hazard maps current, publish advisories, and send emergency SMS broadcasts.',
@@ -601,21 +564,13 @@ const locationDescription = computed(() => {
   const barangay = authStore.user?.barangay_name
   return barangay ? `Baclayon, Bohol · Barangay ${barangay}` : 'Municipality of Baclayon, Bohol · All barangays'
 })
-const canCreateHousehold = computed(() => role.value === 'Barangay Secretary')
-const canViewHouseholds = computed(() => [
-  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident',
-].includes(role.value))
-const canViewVulnerabilityDetails = computed(() => [
-  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer',
-].includes(role.value))
-// SMS broadcasts are not part of the Barangay Healthworker's workspace: the
-// nav entry, the dashboard cards and the quick action are hidden for that role.
-const hasSmsAccess = computed(() => !['Resident', 'Barangay Healthworker'].includes(role.value))
-const canSendSms = computed(() => ['Barangay Secretary', 'BDRRMC Chairperson', 'Barangay Kagawad/Tanod'].includes(role.value))
-const canManageAnnouncements = computed(() => ['Barangay Secretary', 'MDRRMO Officer', 'BDRRMC Chairperson'].includes(role.value))
-const canViewReports = computed(() => [
-  'Barangay Secretary', 'Barangay Kagawad/Tanod', 'Barangay Healthworker', 'BDRRMC Chairperson', 'MDRRMO Officer', 'Resident',
-].includes(role.value))
+const canCreateHousehold = computed(() => permissions.value.canManageHouseholds)
+const canViewHouseholds = computed(() => permissions.value.canViewHouseholds)
+const canViewVulnerabilityDetails = computed(() => permissions.value.canViewVulnerabilityDetails)
+const hasSmsAccess = computed(() => permissions.value.canViewSms)
+const canSendSms = computed(() => permissions.value.canSendSms)
+const canManageAnnouncements = computed(() => permissions.value.canManageAnnouncements)
+const canViewReports = computed(() => permissions.value.canViewReports)
 
 const householdCount = computed(() => summary.value?.households?.total ?? households.value.length)
 const priorityCounts = computed(() => summary.value?.households?.by_priority ?? {
@@ -716,10 +671,10 @@ const priorityLegend = computed(() => [
 ])
 const priorityDistributionGradient = computed(() => {
   const total = assessedHouseholdCount.value
-  if (!total) return 'conic-gradient(#e4e0d8 0% 100%)'
+  if (!total) return 'conic-gradient(var(--sa-line) 0% 100%)'
   const highEnd = priorityCounts.value.High / total * 100
   const mediumEnd = highEnd + priorityCounts.value.Medium / total * 100
-  return `conic-gradient(#a61e23 0% ${highEnd}%, #a34a06 ${highEnd}% ${mediumEnd}%, #12704f ${mediumEnd}% 100%)`
+  return `conic-gradient(var(--sa-danger) 0% ${highEnd}%, var(--sa-ochre) ${highEnd}% ${mediumEnd}%, var(--sa-ok) ${mediumEnd}% 100%)`
 })
 const priorityChartLabel = computed(() => `Vulnerability distribution: ${priorityCounts.value.High} high, ${priorityCounts.value.Medium} moderate, ${priorityCounts.value.Low} low`)
 
@@ -776,8 +731,8 @@ const quickActions = computed(() => {
   if (canCreateHousehold.value) actions.push({ label: 'Add household', to: '/households/new', icon: 'home', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
   if (canManageAnnouncements.value) actions.push({ label: 'Post announcement', to: '/announcements/new', icon: 'announcement', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
   if (canSendSms.value) actions.push({ label: 'Send SMS alert', to: '/sms-notifications', icon: 'message', iconClass: 'bg-info-soft text-info ring-info-line' })
-  if (role.value === 'Barangay Kagawad/Tanod') actions.push({ label: 'Update center occupancy', to: '/evacuation-centers', icon: 'building', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
-  if (role.value === 'Barangay Secretary') actions.push({ label: 'Manage accounts', to: '/accounts', icon: 'users', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
+  if (permissions.value.canUpdateCenterOccupancy) actions.push({ label: 'Update center occupancy', to: '/evacuation-centers', icon: 'building', iconClass: 'bg-ochre-soft text-ochre ring-ochre-line' })
+  if (permissions.value.canManageAccounts) actions.push({ label: 'Manage accounts', to: '/accounts', icon: 'users', iconClass: 'bg-navy-soft text-navy ring-navy-line' })
   if (canViewReports.value) actions.push({ label: 'Generate reports', to: '/reports', icon: 'report', iconClass: 'bg-sunken text-ink-muted ring-line' })
   return actions
 })
@@ -835,12 +790,6 @@ function closeMapPreview() {
   previewMap.value = null
 }
 
-function handleKeydown(event) {
-  if (event.key === 'Escape' && previewMap.value) {
-    closeMapPreview()
-  }
-}
-
 function hazardTone(hazardType) {
   const map = {
     Flood: 'info',
@@ -851,13 +800,7 @@ function hazardTone(hazardType) {
   return map[hazardType] || 'neutral'
 }
 
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown)
-})
-
 onMounted(async () => {
-  window.addEventListener('keydown', handleKeydown)
-
   // Aggregates come from one SQL-backed endpoint; the lists below are only the
   // small, visible slices the dashboard renders (never whole tables).
   const requests = {

@@ -1,88 +1,73 @@
 <template>
   <div class="space-y-6 pb-6">
-    <header class="space-y-3">
-      <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
-        <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-        <router-link :to="{ name: 'households' }" class="transition-colors hover:text-blue-600">Household Records</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-        <span class="text-slate-800">Import RBI</span>
-      </nav>
-      <div>
-        <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Import RBI Registry</h1>
-        <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
-          Upload your barangay's Registry of Barangay Inhabitants workbook and the system will read the
-          households and residents from it — no retyping.
-        </p>
-      </div>
-    </header>
+    <AppPageHeader title="Import RBI registry" description="Upload your barangay's Registry of Barangay Inhabitants workbook. The system reads households and residents from it, so you do not need to retype the records." :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Household Records', to: { name: 'households' } }, { label: 'Import RBI' }]" />
 
-    <div v-if="!isSecretary" class="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+    <AppAlert v-if="!isSecretary" tone="ochre">
       Only the Barangay Secretary can import an RBI registry.
-    </div>
+    </AppAlert>
 
     <template v-else>
       <!-- Step 1: choose the workbook -->
-      <section class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
-        <h2 class="text-sm font-bold text-slate-800">1. Choose the RBI workbook</h2>
-        <p class="mt-1 text-xs text-slate-500">
+      <AppCard>
+        <h2 class="text-sm font-bold text-ink">1. Choose the RBI workbook</h2>
+        <p class="mt-1 text-xs text-ink-muted">
           Excel (.xlsx) or a CSV exported from it. The official RBI Form A, one-row-per-resident sheets,
           and one-sheet-per-household workbooks are all supported.
         </p>
 
         <label
-          class="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-6 py-8 text-center transition-colors hover:border-blue-400 hover:bg-blue-50/40"
-          :class="dragActive ? 'border-blue-500 bg-blue-50/60' : ''"
+          class="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line-strong bg-sunken/60 px-6 py-8 text-center transition-colors hover:border-navy-line hover:bg-navy-soft/40"
+          :class="dragActive ? 'border-navy bg-navy-soft/60' : ''"
           @dragover.prevent="dragActive = true"
           @dragleave.prevent="dragActive = false"
           @drop.prevent="handleDrop"
         >
-          <svg class="h-8 w-8 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <svg class="h-8 w-8 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V4.5m0 0L7.5 9m4.5-4.5L16.5 9M4.5 19.5h15" />
           </svg>
-          <span class="text-sm font-semibold text-slate-700">
+          <span class="text-sm font-semibold text-ink-secondary">
             {{ selectedFile ? selectedFile.name : 'Drop the workbook here, or choose a file' }}
           </span>
-          <span class="text-xs text-slate-500">
+          <span class="text-xs text-ink-muted">
             {{ selectedFile ? `${formatBytes(selectedFile.size)} selected` : 'PNG of a printed form will not work — upload the spreadsheet itself' }}
           </span>
           <input ref="fileInput" type="file" accept=".xlsx,.xlsm,.csv" class="sr-only" @change="handleFileChange" />
         </label>
 
         <div class="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
+          <AppButton
             :disabled="!selectedFile || isAnalyzing"
-            class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+            :loading="isAnalyzing"
+            size="sm"
             @click="analyze"
           >
             {{ isAnalyzing ? 'Reading workbook…' : 'Read workbook' }}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-if="selectedFile"
-            type="button"
-            class="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
+            variant="secondary"
+            size="sm"
             @click="resetFile"
           >
             Clear
-          </button>
+          </AppButton>
         </div>
 
-        <p v-if="fileError" class="mt-3 text-sm font-medium text-red-600" role="alert">{{ fileError }}</p>
+        <AppAlert v-if="fileError" class="mt-3" tone="danger">{{ fileError }}</AppAlert>
 
-        <details class="mt-5 rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
-          <summary class="cursor-pointer text-xs font-semibold text-slate-700">Which columns does the system read?</summary>
+        <details class="mt-5 rounded-xl bg-sunken p-4 text-xs text-ink-secondary">
+          <summary class="cursor-pointer text-xs font-semibold text-ink-secondary">Which columns does the system read?</summary>
           <div class="mt-3 grid gap-4 sm:grid-cols-2">
             <div>
-              <p class="font-semibold text-slate-700">Household</p>
+              <p class="font-semibold text-ink-secondary">Household</p>
               <p class="mt-1">Household No., Head of Family, Address, Purok/Sitio, Contact Number</p>
-              <p class="mt-2 font-semibold text-slate-700">Recognised Filipino labels</p>
+              <p class="mt-2 font-semibold text-ink-secondary">Recognised Filipino labels</p>
               <p class="mt-1">Numero ng Sambahayan, Punong Pamilya, Tirahan, Purok, Numero ng Telepono</p>
             </div>
             <div>
-              <p class="font-semibold text-slate-700">Residents</p>
+              <p class="font-semibold text-ink-secondary">Residents</p>
               <p class="mt-1">Last Name, First Name, Middle Name, Ext, Relationship to Head, Date of Birth, Age, Sex, Occupation, PWD, Pregnant, Remarks</p>
-              <p class="mt-2 font-semibold text-slate-700">Recognised Filipino labels</p>
+              <p class="mt-2 font-semibold text-ink-secondary">Recognised Filipino labels</p>
               <p class="mt-1">Apelyido, Pangalan, Gitnang Pangalan, Relasyon sa Punong Pamilya, Petsa ng Kapanganakan, Edad, Kasarian, Hanapbuhay</p>
             </div>
           </div>
@@ -92,42 +77,42 @@
             blank spacer rows and signature footers are ignored.
           </p>
         </details>
-      </section>
+      </AppCard>
 
       <!-- Step 2: review -->
-      <section v-if="analysis" class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
+      <AppCard v-if="analysis">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 class="text-sm font-bold text-slate-800">2. Review what will be imported</h2>
-            <p class="mt-1 text-xs text-slate-500">
+            <h2 class="text-sm font-bold text-ink">2. Review what will be imported</h2>
+            <p class="mt-1 text-xs text-ink-muted">
               Nothing has been saved yet. Check the households below, then import.
             </p>
           </div>
-          <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+          <span class="rounded-full bg-sunken px-3 py-1 text-xs font-semibold text-ink-secondary">
             {{ sheetLabel }}
           </span>
         </div>
 
         <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Households</dt>
-            <dd class="mt-1 text-xl font-extrabold text-slate-900 tabular-nums">{{ summary.households }}</dd>
+          <div class="rounded-xl border border-line bg-sunken/70 p-3">
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Households</dt>
+            <dd class="mt-1 text-xl font-extrabold text-ink tabular-nums">{{ summary.households }}</dd>
           </div>
-          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Residents</dt>
-            <dd class="mt-1 text-xl font-extrabold text-slate-900 tabular-nums">{{ summary.members }}</dd>
+          <div class="rounded-xl border border-line bg-sunken/70 p-3">
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Residents</dt>
+            <dd class="mt-1 text-xl font-extrabold text-ink tabular-nums">{{ summary.members }}</dd>
           </div>
-          <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-            <dt class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Numbers generated</dt>
-            <dd class="mt-1 text-xl font-extrabold text-emerald-800 tabular-nums">{{ summary.generated_numbers }}</dd>
+          <div class="rounded-xl border border-ok-line bg-ok-soft/70 p-3">
+            <dt class="text-[11px] font-semibold uppercase tracking-wide text-ok">Numbers generated</dt>
+            <dd class="mt-1 text-xl font-extrabold text-ok tabular-nums">{{ summary.generated_numbers }}</dd>
           </div>
-          <div class="rounded-xl border p-3" :class="summary.errors ? 'border-red-200 bg-red-50/70' : 'border-slate-200 bg-slate-50/70'">
-            <dt class="text-[11px] font-semibold uppercase tracking-wide" :class="summary.errors ? 'text-red-700' : 'text-slate-500'">Rows skipped</dt>
-            <dd class="mt-1 text-xl font-extrabold tabular-nums" :class="summary.errors ? 'text-red-700' : 'text-slate-900'">{{ summary.errors }}</dd>
+          <div class="rounded-xl border p-3" :class="summary.errors ? 'border-danger-line bg-danger-soft/70' : 'border-line bg-sunken/70'">
+            <dt class="text-[11px] font-semibold uppercase tracking-wide" :class="summary.errors ? 'text-danger' : 'text-ink-muted'">Rows skipped</dt>
+            <dd class="mt-1 text-xl font-extrabold tabular-nums" :class="summary.errors ? 'text-danger' : 'text-ink'">{{ summary.errors }}</dd>
           </div>
         </dl>
 
-        <p v-if="summary.generated_numbers" class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <p v-if="summary.generated_numbers" class="mt-3 rounded-lg bg-ok-soft px-3 py-2 text-xs text-ok">
           {{ summary.generated_numbers }} household(s) had no household number in the sheet, so the system
           assigned one (for example {{ generatedExample }}).
         </p>
@@ -137,7 +122,7 @@
             v-for="issue in visibleIssues"
             :key="`${issue.level}-${issue.row}-${issue.message}`"
             class="flex items-start gap-2 rounded-lg px-3 py-2 text-xs"
-            :class="issue.level === 'error' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'"
+            :class="issue.level === 'error' ? 'bg-danger-soft text-danger' : 'bg-ochre-soft text-ochre-strong'"
           >
             <span class="mt-0.5 shrink-0 font-bold uppercase">{{ issue.level === 'error' ? 'Skipped' : 'Note' }}</span>
             <span>
@@ -147,20 +132,21 @@
               {{ issue.message }}
             </span>
           </div>
-          <button
+          <AppButton
             v-if="allIssues.length > visibleIssues.length"
             type="button"
-            class="text-xs font-semibold text-blue-700 hover:text-blue-800"
+            variant="ghost"
+            size="sm"
             @click="showAllIssues = true"
           >
             Show all {{ allIssues.length }} messages
-          </button>
+          </AppButton>
         </div>
 
-        <div class="mt-5 overflow-hidden rounded-xl border border-slate-200">
+        <div class="mt-5 overflow-hidden rounded-xl border border-line">
           <div class="sa-table-scroll overflow-x-auto">
             <table class="w-full min-w-[700px] text-left text-xs">
-              <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <thead class="bg-sunken text-[11px] font-bold uppercase tracking-wide text-ink-muted">
                 <tr>
                   <th class="px-4 py-2.5">Household #</th>
                   <th class="px-4 py-2.5">Head of family</th>
@@ -169,16 +155,16 @@
                   <th class="px-4 py-2.5">Members read</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-100">
+              <tbody class="divide-y divide-line">
                 <tr v-for="household in analysis.households" :key="household.household_number" class="align-top">
-                  <td class="px-4 py-3 font-mono text-[11px] font-semibold text-slate-700">
+                  <td class="px-4 py-3 font-mono text-[11px] font-semibold text-ink-secondary">
                     {{ household.household_number }}
-                    <span v-if="household.number_generated" class="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">new</span>
+                    <span v-if="household.number_generated" class="ml-1 rounded bg-ok-soft px-1.5 py-0.5 text-[10px] font-bold uppercase text-ok">new</span>
                   </td>
-                  <td class="px-4 py-3 font-medium text-slate-800">{{ household.head_of_family }}</td>
-                  <td class="px-4 py-3 text-slate-600">{{ household.purok }}</td>
-                  <td class="px-4 py-3 text-center font-semibold text-slate-800 tabular-nums">{{ household.member_count }}</td>
-                  <td class="px-4 py-3 text-slate-600">
+                  <td class="px-4 py-3 font-medium text-ink">{{ household.head_of_family }}</td>
+                  <td class="px-4 py-3 text-ink-secondary">{{ household.purok }}</td>
+                  <td class="px-4 py-3 text-center font-semibold text-ink tabular-nums">{{ household.member_count }}</td>
+                  <td class="px-4 py-3 text-ink-secondary">
                     {{ household.members.map((member) => member.full_name).join(', ') }}
                     <span v-if="household.member_count > household.members.length">…</span>
                   </td>
@@ -187,62 +173,61 @@
             </table>
           </div>
         </div>
-        <p v-if="summary.preview_truncated" class="mt-2 text-xs text-slate-500">
+        <p v-if="summary.preview_truncated" class="mt-2 text-xs text-ink-muted">
           Only the first {{ analysis.households.length }} households are previewed; all
           {{ summary.households }} will be imported.
         </p>
 
         <div class="mt-5 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
+          <AppButton
             :disabled="isImporting"
-            class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+            :loading="isImporting"
+            size="sm"
             @click="commit"
           >
             {{ isImporting ? 'Importing…' : `Import ${summary.households} household(s), ${summary.members} resident(s)` }}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             type="button"
-            class="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
+            variant="secondary"
+            size="sm"
             @click="resetFile"
           >
             Choose a different file
-          </button>
+          </AppButton>
         </div>
-        <p v-if="commitError" class="mt-3 text-sm font-medium text-red-600" role="alert">{{ commitError }}</p>
-      </section>
+        <AppAlert v-if="commitError" class="mt-3" tone="danger">{{ commitError }}</AppAlert>
+      </AppCard>
 
       <!-- Step 3: done -->
-      <section v-if="result" class="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-6 shadow-card">
+      <AppCard v-if="result" class="border-ok-line bg-ok-soft/60">
         <div class="flex items-start gap-3">
-          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-lg text-emerald-700" aria-hidden="true">✓</span>
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ok-soft text-lg text-ok" aria-hidden="true">✓</span>
           <div>
-            <h2 class="text-sm font-bold text-emerald-900">Import finished</h2>
-            <p class="mt-1 text-xs text-emerald-800">
+            <h2 class="text-sm font-bold text-ok">Import finished</h2>
+            <p class="mt-1 text-xs text-ok">
               Created {{ result.created.households }} household(s) and {{ result.created.members }} resident(s)
               for {{ barangayName }}.
             </p>
-            <p v-if="skippedCount" class="mt-1 text-xs text-amber-800">
+            <p v-if="skippedCount" class="mt-1 text-xs text-ochre-strong">
               {{ skippedCount }} household(s) were skipped because their household number already exists.
             </p>
             <div class="mt-4 flex flex-wrap gap-3">
-              <router-link
-                :to="{ name: 'households' }"
-                class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800"
-              >
+              <AppButton :to="{ name: 'households' }" size="sm">
                 Open Household Records
-              </router-link>
-              <button
+              </AppButton>
+              <AppButton
                 type="button"
-                class="rounded-xl border border-emerald-300 bg-white px-4 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50"
+                variant="secondary"
+                size="sm"
                 @click="startAnother"
               >
                 Import another workbook
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
-      </section>
+      </AppCard>
     </template>
   </div>
 </template>
@@ -252,6 +237,10 @@ import { computed, ref } from 'vue'
 import * as householdsApi from '@/services/householdsApi'
 import { confirmAction } from '@/services/confirm'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
 
 const MAX_ISSUES_SHOWN = 20
 

@@ -1,16 +1,6 @@
 <template>
   <div class="min-w-0 space-y-6 pb-6">
-    <header class="space-y-3">
-      <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
-        <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-        <span class="text-slate-800">Archives</span>
-      </nav>
-      <div>
-        <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Archives</h1>
-        <p class="mt-1 text-sm font-medium text-slate-500">View and restore archived records.</p>
-      </div>
-    </header>
+    <AppPageHeader title="Archives" description="Review archived records and restore them to active lists." :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Archives' }]" />
 
     <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="tablist" aria-label="Archived modules">
       <button
@@ -19,61 +9,49 @@
         type="button"
         role="tab"
         :aria-selected="activeTab === tab.key"
-        :class="activeTab === tab.key ? 'bg-blue-600 text-white font-semibold rounded-xl' : 'text-slate-600 hover:bg-slate-100 rounded-xl'"
-        class="px-4 py-2 text-xs transition-colors"
+        :class="activeTab === tab.key ? 'bg-navy text-white border-navy' : 'text-ink-secondary border-line-strong hover:bg-sunken'"
+        class="min-h-tap rounded-md border px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
         @click="activateTab(tab.key)"
       >{{ tab.label }}</button>
     </div>
 
-    <div v-if="successMessage" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700" role="status">
-      {{ successMessage }}
-    </div>
-    <div v-if="errorMessage" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">
-      {{ errorMessage }}
+    <AppAlert v-if="successMessage" tone="ok" role="status">{{ successMessage }}</AppAlert>
+    <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
+
+    <div v-if="loading[activeTab]" class="space-y-3" role="status" aria-label="Loading archived records">
+      <AppSkeleton v-for="index in 3" :key="index" height="4.5rem" />
     </div>
 
-    <div v-if="loading[activeTab]" class="rounded-2xl border border-slate-200/80 bg-white p-12 text-center shadow-card">
-      <div class="inline-flex h-10 w-10 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
-      <p class="mt-4 text-xs font-semibold uppercase tracking-wider text-slate-400">Loading archived records...</p>
-    </div>
+    <AppEmptyState v-else-if="records[activeTab].length === 0" title="No archived records" :description="`There are no archived ${currentTabLabel.toLowerCase()} to display.`" />
 
-    <div v-else-if="records[activeTab].length === 0" class="rounded-2xl border border-slate-200/80 bg-white p-12 text-center shadow-card">
-      <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
-        </svg>
-      </div>
-      <h3 class="mt-4 text-sm font-bold text-slate-800">No archived records</h3>
-      <p class="mt-1 text-xs text-slate-500">There are no archived {{ currentTabLabel.toLowerCase() }} to display.</p>
-    </div>
-
-    <div v-else class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
+    <AppCard v-else as="div" padding="none" class="overflow-hidden">
       <div class="sa-table-scroll overflow-x-auto">
         <table class="w-full min-w-[44rem] text-left text-xs sm:text-sm md:min-w-0">
-          <thead class="border-b border-slate-200/70 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <thead class="border-b border-line/70 bg-sunken/80 text-[11px] font-bold uppercase tracking-wider text-ink-muted">
             <tr>
               <th v-for="column in currentColumns" :key="column.key" scope="col" class="px-4 py-3">{{ column.label }}</th>
               <th scope="col" class="px-4 py-3 text-right">Restore</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-100">
-            <tr v-for="record in records[activeTab]" :key="recordId(record)" class="hover:bg-blue-50/40">
-              <td v-for="column in currentColumns" :key="column.key" class="px-4 py-3.5 font-medium text-slate-700">
+          <tbody class="divide-y divide-line">
+            <tr v-for="record in records[activeTab]" :key="recordId(record)" class="hover:bg-navy-soft/40">
+              <td v-for="column in currentColumns" :key="column.key" class="px-4 py-3.5 font-medium text-ink-secondary">
                 {{ formatValue(record, column.key) }}
               </td>
               <td class="px-4 py-3.5 text-right">
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                <AppButton
+                  size="sm"
+                  variant="subtle"
                   :disabled="restoringId === recordId(record)"
+                  :loading="restoringId === recordId(record)"
                   @click="restoreRecord(record)"
-                >{{ restoringId === recordId(record) ? 'Restoring...' : 'Restore' }}</button>
+                >{{ restoringId === recordId(record) ? 'Restoring...' : 'Restore' }}</AppButton>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-    </div>
+    </AppCard>
   </div>
 </template>
 
@@ -86,6 +64,12 @@ import * as centersApi from '@/services/evacuationCentersApi'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as mapsApi from '@/services/mapsApi'
 import { confirmAction } from '@/services/confirm'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppEmptyState from '@/components/ui/AppEmptyState.vue'
+import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()

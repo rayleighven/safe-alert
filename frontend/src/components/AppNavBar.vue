@@ -170,7 +170,7 @@
       <div class="shrink-0 border-t border-line-inverse p-4">
         <button
           type="button"
-          class="flex min-h-tap w-full items-center justify-center gap-2 rounded-md bg-danger text-sm font-semibold text-ink-inverse transition-colors hover:bg-[#8f191d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          class="flex min-h-tap w-full items-center justify-center gap-2 rounded-md bg-danger text-sm font-semibold text-ink-inverse transition-colors hover:bg-danger-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           @click="handleLogout"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -198,6 +198,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { getPermissions } from '@/services/permissions'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
@@ -214,42 +215,14 @@ const isMenuOpen = ref(false)
 const showLogoutConfirm = ref(false)
 const drawerRef = ref(null)
 
+const permissions = computed(() => getPermissions(authStore.user))
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'User')
 const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase() || 'U')
 
-const canViewHouseholds = computed(() => {
-  const role = authStore.user?.role
-  return [
-    'Barangay Secretary',
-    'Barangay Kagawad/Tanod',
-    'Barangay Healthworker',
-    'MDRRMO Officer',
-    'Resident',
-  ].includes(role)
-})
-
-const canViewSmsBroadcasts = computed(() => {
-  const role = authStore.user?.role
-  return [
-    'Barangay Secretary',
-    'BDRRMC Chairperson',
-    'Barangay Kagawad/Tanod',
-    'MDRRMO Officer',
-  ].includes(role)
-})
-
-const canViewReports = computed(() => {
-  const role = authStore.user?.role
-  return [
-    'Barangay Secretary',
-    'Barangay Kagawad/Tanod',
-    'Barangay Healthworker',
-    'BDRRMC Chairperson',
-    'MDRRMO Officer',
-    'Resident',
-  ].includes(role)
-})
-const isSecretary = computed(() => authStore.user?.role === 'Barangay Secretary')
+const canViewHouseholds = computed(() => permissions.value.canViewHouseholds)
+const canViewSmsBroadcasts = computed(() => permissions.value.canViewSms)
+const canViewReports = computed(() => permissions.value.canViewReports)
+const isSecretary = computed(() => permissions.value.isSecretary)
 
 useFocusTrap(drawerRef, () => isMenuOpen.value, { onEscape: closeMenu })
 

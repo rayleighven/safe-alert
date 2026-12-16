@@ -1,48 +1,35 @@
 <template>
   <div class="min-w-0 space-y-6 pb-6">
-    <header class="space-y-3">
-      <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
-        <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-        <router-link to="/hazard-maps" class="transition-colors hover:text-blue-600">Hazard Maps</router-link>
-        <span class="text-slate-300" aria-hidden="true">/</span>
-        <span class="text-slate-800">{{ isNoahMode ? 'Project NOAH' : 'Interactive GIS' }}</span>
-      </nav>
-
-      <div class="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{{ hazardMap ? hazardMap.map_title : 'Interactive Hazard Map' }}</h1>
-          <p v-if="locationLabel" class="mt-1 text-xs sm:text-sm font-medium text-slate-500">{{ locationLabel }}</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <a
+    <AppPageHeader :title="hazardMap ? hazardMap.map_title : 'Interactive hazard map'" :description="locationLabel" :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Hazard Maps', to: '/hazard-maps' }, { label: isNoahMode ? 'Project NOAH' : 'Interactive GIS' }]">
+      <template #actions>
+          <AppButton
             v-if="isNoahMode || hazardMap?.source === 'Project NOAH'"
             :href="NOAH_WEBSITE_URL"
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+            variant="secondary"
+            size="sm"
           >
             <span>Project NOAH website</span>
             <span aria-hidden="true">&nearr;</span>
-          </a>
-          <router-link to="/hazard-maps" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50">
+          </AppButton>
+          <AppButton to="/hazard-maps" variant="secondary" size="sm">
             ← Back to Maps
-          </router-link>
-        </div>
-      </div>
-    </header>
+          </AppButton>
+      </template>
+    </AppPageHeader>
 
-      <div v-if="isLoading" class="text-slate-500">Loading interactive map...</div>
-      <div v-if="errorMessage" class="bg-white rounded-xl shadow-sm p-5 text-sm text-red-600">{{ errorMessage }}</div>
+      <AppSkeleton v-if="isLoading" height="4rem" role="status" aria-label="Loading interactive map" />
+      <AppAlert v-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
 
       <!--
         v-show (not v-if) so this stays mounted in the DOM the whole time —
         `mapContainer` below must already be a real element the moment
         onMounted() runs, since that's where the MapLibre map is constructed.
       -->
-      <div v-show="!isLoading && !errorMessage" class="bg-white rounded-xl shadow-sm p-5">
+      <AppCard v-show="!isLoading && !errorMessage" class="p-5">
         <div class="flex items-center gap-3 flex-wrap mb-3">
-          <span class="text-sm font-semibold text-slate-700">Hazard: {{ selectedHazardType }}</span>
+          <span class="text-sm font-semibold text-ink-secondary">Hazard: {{ selectedHazardType }}</span>
 
           <button
             v-for="layer in layerOptions"
@@ -50,8 +37,8 @@
             :key="layer.id"
             type="button"
             @click="activeLayerId = layer.id"
-            :class="activeLayerId === layer.id ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50'"
-            class="px-3 py-1.5 rounded-lg text-sm font-medium"
+            :class="activeLayerId === layer.id ? 'bg-navy text-white' : 'bg-surface text-ink-secondary border border-line-strong hover:bg-sunken'"
+            class="min-h-10 px-3 rounded-md text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
           >
             {{ layer.label }}
           </button>
@@ -60,7 +47,7 @@
         <!-- Base map and 3D controls: Street is the default, imagery and terrain are opt-in -->
         <div class="flex items-center gap-x-4 gap-y-2 flex-wrap mb-3">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Base map</span>
+            <span class="text-xs font-bold uppercase tracking-wider text-ink-muted">Base map</span>
             <button
               v-for="basemapOption in MAP_BASEMAP_LIST"
               :key="basemapOption.id"
@@ -68,9 +55,9 @@
               :disabled="basemapOption.id === 'satellite' && satelliteFailed"
               :title="basemapOption.id === 'satellite' && satelliteFailed ? 'Satellite imagery is unavailable right now.' : basemapOption.description"
               :class="activeBasemapId === basemapOption.id
-                ? 'bg-slate-800 text-white'
-                : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300 disabled:hover:bg-white'"
-              class="px-3 py-1.5 rounded-lg text-sm font-medium"
+                ? 'bg-navy-chrome text-white'
+                : 'bg-surface text-ink-secondary border border-line-strong hover:bg-sunken disabled:cursor-not-allowed disabled:border-line disabled:text-line-strong disabled:hover:bg-surface'"
+              class="min-h-10 px-3 rounded-md text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
               @click="setBasemap(basemapOption.id)"
             >
               {{ basemapOption.label }}
@@ -78,54 +65,53 @@
           </div>
 
           <div class="flex items-center gap-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">3D</span>
+            <span class="text-xs font-bold uppercase tracking-wider text-ink-muted">3D</span>
             <button
               type="button"
               :aria-pressed="terrainEnabled"
-              :class="terrainEnabled ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50'"
-              class="px-3 py-1.5 rounded-lg text-sm font-medium"
+              :class="terrainEnabled ? 'bg-ok text-white' : 'bg-surface text-ink-secondary border border-line-strong hover:bg-sunken'"
+              class="min-h-10 px-3 rounded-md text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
               @click="toggleTerrain"
             >
               Terrain
             </button>
           </div>
 
-          <span class="text-xs text-slate-400">Right-drag to tilt and rotate; the compass resets north.</span>
+          <span class="text-xs text-ink-faint">Right-drag to tilt and rotate; the compass resets north.</span>
         </div>
 
-        <p v-if="basemapNote" class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
+        <p v-if="basemapNote" class="mb-3 rounded-lg bg-ochre-soft px-3 py-2 text-xs text-ochre-strong" role="status">
           {{ basemapNote }}
         </p>
 
-        <p v-if="!layerOptions.length" class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p v-if="!layerOptions.length" class="mb-3 rounded-lg bg-ochre-soft px-3 py-2 text-sm text-ochre-strong">
           No built-in Project NOAH interactive layer is configured for this hazard type.
         </p>
 
-        <div ref="mapContainer" class="h-[520px] w-full rounded-lg overflow-hidden border border-slate-200"></div>
+        <div ref="mapContainer" class="h-[520px] w-full rounded-lg overflow-hidden border border-line"></div>
 
         <div class="flex items-center gap-2 mt-3 text-sm">
-          <span class="font-medium text-slate-700">Severity at this location:</span>
-          <span v-if="severityLoading" class="text-slate-400">Checking&hellip;</span>
-          <span v-else-if="severityError" class="text-red-600">{{ severityError }}</span>
-          <span v-else-if="!severityLevel" class="text-slate-500">No mapped hazard at this location.</span>
-          <span v-else class="inline-flex items-center gap-1.5 font-semibold" :style="{ color: HAZARD_SEVERITY_COLORS[severityLevel] }">
-            <span class="w-3 h-3 rounded-sm inline-block" :style="{ background: HAZARD_SEVERITY_COLORS[severityLevel] }"></span>
+          <span class="font-medium text-ink-secondary">Severity at this location:</span>
+          <span v-if="severityLoading" class="text-ink-faint">Checking&hellip;</span>
+          <span v-else-if="severityError" class="text-danger">{{ severityError }}</span>
+          <span v-else-if="!severityLevel" class="text-ink-muted">No mapped hazard at this location.</span>
+          <AppBadge v-else :tone="severityTone(severityLevel)" dot>
             {{ HAZARD_SEVERITY_LABELS[severityLevel] }}
-          </span>
+          </AppBadge>
         </div>
 
-        <div class="flex items-center gap-4 mt-2 text-xs text-slate-600">
+        <div class="flex items-center gap-4 mt-2 text-xs text-ink-secondary">
           <span class="font-medium">Hazard Level:</span>
-          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:#facc15"></span> Low</span>
-          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:#fb923c"></span> Medium</span>
-          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:#ef4444"></span> High</span>
+          <span class="flex items-center gap-1"><span aria-hidden="true" class="inline-block h-3 w-3 rounded-sm bg-severity-low"></span> Low</span>
+          <span class="flex items-center gap-1"><span aria-hidden="true" class="inline-block h-3 w-3 rounded-sm bg-severity-moderate"></span> Medium</span>
+          <span class="flex items-center gap-1"><span aria-hidden="true" class="inline-block h-3 w-3 rounded-sm bg-severity-high"></span> High</span>
         </div>
 
-        <p v-if="activeBasemapId === 'satellite'" class="text-xs text-slate-500 mt-1">
+        <p v-if="activeBasemapId === 'satellite'" class="text-xs text-ink-muted mt-1">
           Hazard levels are drawn as translucent tints over the satellite image &mdash; the tint's colour is the level, not the imagery.
         </p>
 
-        <p class="text-xs text-slate-400 mt-4 leading-relaxed">
+        <p class="text-xs text-ink-faint mt-4 leading-relaxed">
           Hazard data &copy; <a href="https://noah.up.edu.ph" target="_blank" rel="noopener noreferrer" class="underline">Project NOAH</a>,
           UP Resilience Institute, republished by
           <a href="https://huggingface.co/datasets/bettergovph/project-noah-hazard-maps" target="_blank" rel="noopener noreferrer" class="underline">BetterGov.ph</a>
@@ -135,7 +121,7 @@
           Satellite imagery &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community.
           Elevation tiles &copy; Mapzen, Amazon Web Services.
         </p>
-      </div>
+      </AppCard>
   </div>
 </template>
 
@@ -152,8 +138,13 @@ import {
 } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
-import AppNavBar from '@/components/AppNavBar.vue'
 import { useAuthStore } from '@/stores/auth'
+import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppAlert from '@/components/ui/AppAlert.vue'
+import AppBadge from '@/components/ui/AppBadge.vue'
+import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import * as mapsApi from '@/services/mapsApi'
 import * as coreApi from '@/services/coreApi'
 import {
@@ -195,6 +186,12 @@ const mapContainer = ref(null)
 const severityLevel = ref(0)
 const severityLoading = ref(false)
 const severityError = ref('')
+
+function severityTone(level) {
+  if (Number(level) >= 3) return 'danger'
+  if (Number(level) === 2) return 'ochre'
+  return 'ok'
+}
 
 const selectedHazardType = computed(() => hazardMap.value?.hazard_type || '')
 const layerOptions = computed(() => NOAH_HAZARD_LAYERS[selectedHazardType.value] || [])
@@ -524,7 +521,8 @@ onMounted(async () => {
       }
     })
 
-    new Marker({ color: '#1d4ed8' }).setLngLat(markerLngLat).addTo(map)
+    const markerColor = getComputedStyle(document.documentElement).getPropertyValue('--sa-navy').trim()
+    new Marker({ color: markerColor }).setLngLat(markerLngLat).addTo(map)
   } catch (error) {
     errorMessage.value = error.message || 'Failed to load the interactive hazard map.'
     isLoading.value = false

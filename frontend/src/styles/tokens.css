@@ -40,6 +40,7 @@
   /* --- Municipal navy (brand) -------------------------------------------- */
   --sa-navy: #123b5a;
   --sa-navy-strong: #0b2740;
+  --sa-navy-hover: #0b2740;
   --sa-navy-soft: #e7eef4;
   --sa-navy-line: #c9d8e4;
   --sa-chrome: #0e2e47; /* sidebar / drawer background */
@@ -52,16 +53,28 @@
 
   /* --- Status ------------------------------------------------------------- */
   --sa-ok: #12704f;
+  --sa-ok-hover: #0e6245;
   --sa-ok-soft: #e3f0ea;
   --sa-ok-line: #b9d8ca;
 
   --sa-danger: #a61e23;
+  --sa-danger-hover: #8f191d;
   --sa-danger-soft: #f7e3e3;
   --sa-danger-line: #e6b9b9;
 
   --sa-info: #1f5e8c;
+  --sa-info-hover: #184c73;
   --sa-info-soft: #e6eef5;
   --sa-info-line: #c3d7e6;
+
+  /* Translucent overlays used by dialogs and map media controls. */
+  --sa-overlay: rgba(16, 26, 36, 0.55);
+  --sa-overlay-strong: rgba(16, 26, 36, 0.8);
+
+  /* Hazard map severity keeps its established yellow / orange / red scale. */
+  --sa-severity-low: #facc15;
+  --sa-severity-moderate: #fb923c;
+  --sa-severity-high: #ef4444;
 
   /* --- Focus ------------------------------------------------------------- */
   --sa-focus: #1d6fd0;
