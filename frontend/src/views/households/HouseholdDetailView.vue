@@ -45,18 +45,18 @@
 
     <div v-if="!isLoading && household" class="space-y-6">
       <!-- Household Info -->
-      <div class="grid grid-cols-1 gap-4 rounded-lg border border-line bg-surface p-5 text-sm sm:grid-cols-2 sm:p-6">
-        <div>
-          <span class="text-ink-muted">Contact Number</span>
-          <p class="min-w-0 break-all text-ink"><a :href="`tel:${household.contact_number}`" class="sa-tap-inline break-all underline-offset-4 transition-colors hover:text-navy hover:underline">{{ household.contact_number }}</a></p>
+      <div class="household-info grid grid-cols-1 gap-4 rounded-lg border border-line bg-surface p-5 text-sm sm:grid-cols-2 sm:p-6" :class="isResident ? 'household-info--resident' : ''">
+        <div class="household-info-item">
+          <span class="household-info-label text-ink-muted">Contact Number</span>
+          <p class="household-info-value min-w-0 break-all text-ink"><a :href="`tel:${household.contact_number}`" class="sa-tap-inline break-all underline-offset-4 transition-colors hover:text-navy hover:underline">{{ household.contact_number }}</a></p>
         </div>
-        <div>
-          <span class="text-ink-muted">Total Members</span>
-          <p class="text-ink">{{ household.total_members }}</p>
+        <div class="household-info-item">
+          <span class="household-info-label text-ink-muted">Total Members</span>
+          <p class="household-info-value tabular-nums text-ink">{{ household.total_members }}</p>
         </div>
-        <div class="col-span-2" v-if="household.address">
-          <span class="text-ink-muted">Address</span>
-          <p class="text-ink">{{ household.address }}</p>
+        <div class="household-info-item household-info-address col-span-2" v-if="household.address">
+          <span class="household-info-label text-ink-muted">Address</span>
+          <p class="household-info-value break-words text-ink">{{ household.address }}</p>
         </div>
       </div>
 
@@ -219,25 +219,25 @@
           </div>
         </form>
 
-        <div v-if="isResident" class="min-w-0 overflow-hidden rounded-lg border border-line">
-          <div class="sa-table-scroll overflow-x-auto">
-            <table class="w-full min-w-[900px] table-fixed border-collapse text-left text-sm">
+        <div v-if="isResident" class="household-members-wrap min-w-0 overflow-hidden rounded-lg border border-line">
+          <div class="sa-table-scroll resident-members-scroll overflow-x-auto">
+            <table class="resident-members-table w-full min-w-[900px] table-fixed border-collapse text-left text-sm">
               <colgroup>
-                <col class="w-[22%]" />
-                <col class="w-[8%]" />
-                <col class="w-[9%]" />
-                <col class="w-[23%]" />
-                <col class="w-[18%]" />
-                <col class="w-[20%]" />
+                <col class="member-col-name w-[22%]" />
+                <col class="member-col-age w-[8%]" />
+                <col class="member-col-sex w-[9%]" />
+                <col class="member-col-extra-col w-[23%]" />
+                <col class="member-col-extra-col w-[18%]" />
+                <col class="member-col-extra-col w-[20%]" />
               </colgroup>
               <thead class="bg-sunken">
                 <tr class="border-b border-line text-xs font-semibold text-ink-secondary">
-                  <th scope="col" class="px-4 py-3">Name</th>
-                  <th scope="col" class="px-3 py-3 text-center">Age</th>
-                  <th scope="col" class="px-3 py-3">Sex</th>
-                  <th scope="col" class="px-4 py-3">Relationship to Head of Family</th>
-                  <th scope="col" class="px-4 py-3">Birthdate</th>
-                  <th scope="col" class="px-4 py-3">Occupation</th>
+                  <th scope="col" class="member-head-name px-4 py-3">Name</th>
+                  <th scope="col" class="member-head-age px-3 py-3 text-center">Age</th>
+                  <th scope="col" class="member-head-sex px-3 py-3">Sex</th>
+                  <th scope="col" class="member-col-extra px-4 py-3">Relationship to Head of Family</th>
+                  <th scope="col" class="member-col-extra px-4 py-3">Birthdate</th>
+                  <th scope="col" class="member-col-extra px-4 py-3">Occupation</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-line">
@@ -246,16 +246,21 @@
                   :key="member.member_id"
                   class="align-middle transition-colors hover:bg-sunken/60"
                 >
-                  <td class="break-words px-4 py-3.5 font-medium text-ink">{{ member.full_name || '—' }}</td>
-                  <td class="px-3 py-3.5 text-center tabular-nums text-ink-secondary">{{ member.age ?? '—' }}</td>
-                  <td class="break-words px-3 py-3.5 text-ink-secondary">{{ member.sex || '—' }}</td>
-                  <td class="whitespace-normal break-words px-4 py-3.5 text-ink-secondary">
+                  <td class="member-cell-name px-4 py-3.5 font-medium text-ink">
+                    <span class="member-name-text break-words">{{ member.full_name || '—' }}</span>
+                    <span class="member-mobile-details">
+                      <span class="sr-only">Relationship: </span>{{ member.relationship || '—' }}<span aria-hidden="true"> · </span><span class="sr-only">Birthdate: </span>{{ formatMemberBirthdate(member.birth_date) }}<span aria-hidden="true"> · </span><span class="sr-only">Occupation: </span>{{ member.occupation || '—' }}
+                    </span>
+                  </td>
+                  <td class="member-cell-age px-3 py-3.5 text-center tabular-nums text-ink-secondary">{{ member.age ?? '—' }}</td>
+                  <td class="member-cell-sex px-3 py-3.5 text-ink-secondary">{{ member.sex || '—' }}</td>
+                  <td class="member-col-extra whitespace-normal break-words px-4 py-3.5 text-ink-secondary">
                     {{ member.relationship || '—' }}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-3.5 tabular-nums text-ink-secondary">
+                  <td class="member-col-extra whitespace-nowrap px-4 py-3.5 tabular-nums text-ink-secondary">
                     {{ formatMemberBirthdate(member.birth_date) }}
                   </td>
-                  <td class="whitespace-normal break-words px-4 py-3.5 text-ink-secondary">
+                  <td class="member-col-extra whitespace-normal break-words px-4 py-3.5 text-ink-secondary">
                     {{ member.occupation || '—' }}
                   </td>
                 </tr>
@@ -1143,6 +1148,97 @@ async function handleUpdateAssessment() {
 </script>
 
 <style scoped>
+.member-mobile-details {
+  display: none;
+}
+
+/*
+ * Phone-sized viewports only. Tablets and desktops keep the six-column table
+ * and the original household information card exactly as they are.
+ */
+@media (max-width: 767.98px), (orientation: landscape) and (max-height: 480px) {
+  .household-info--resident {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(0.5rem, 1.8vw, 0.75rem) clamp(0.75rem, 3vw, 1rem);
+    padding: clamp(0.75rem, 2.4vw, 1rem) clamp(0.875rem, 3vw, 1.25rem);
+  }
+
+  .household-info--resident .household-info-item {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .household-info--resident .household-info-address {
+    grid-column: 1 / -1;
+  }
+
+  .household-info--resident .household-info-label {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .household-info--resident .household-info-value {
+    font-size: 0.875rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .household-info--resident .household-info-value .sa-tap-inline {
+    display: inline;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .resident-members-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    font-size: clamp(0.8125rem, 0.72rem + 0.4vw, 0.875rem);
+  }
+
+  .resident-members-table .member-col-name {
+    width: 55%;
+  }
+
+  .resident-members-table .member-col-age {
+    width: 20%;
+  }
+
+  .resident-members-table .member-col-sex {
+    width: 25%;
+  }
+
+  .resident-members-table .member-col-extra-col {
+    width: 0;
+  }
+
+  .resident-members-table .member-col-extra {
+    display: none;
+  }
+
+  .resident-members-table th,
+  .resident-members-table td {
+    padding: clamp(0.5rem, 2.2vw, 0.75rem) clamp(0.375rem, 1.7vw, 0.75rem);
+  }
+
+  .member-name-text {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .member-mobile-details {
+    display: block;
+    margin-top: 0.125rem;
+    overflow-wrap: anywhere;
+    color: var(--sa-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+}
+
 .panel {
   @apply rounded-lg border border-line bg-surface p-5 sm:p-6;
 }
