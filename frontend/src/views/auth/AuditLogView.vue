@@ -6,22 +6,22 @@
       :breadcrumb="[{ label: 'Dashboard', to: { name: 'dashboard' } }, { label: 'Audit log' }]"
     />
 
-    <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
-      <div>
+    <div class="grid grid-cols-1 items-end gap-3 rounded-xl border border-line bg-surface p-4 shadow-card sm:flex sm:flex-wrap sm:p-5">
+      <div class="min-w-0">
         <label for="audit-action" class="field-label">Action</label>
-        <select id="audit-action" v-model="actionFilter" class="form-input w-48" @change="resetToFirstPage">
+        <select id="audit-action" v-model="actionFilter" class="form-input w-full sm:w-48" @change="resetToFirstPage">
           <option value="">All actions</option>
           <option v-for="action in ACTION_OPTIONS" :key="action" :value="action">{{ action }}</option>
         </select>
       </div>
-      <div>
+      <div class="min-w-0">
         <label for="audit-area" class="field-label">Area</label>
-        <select id="audit-area" v-model="areaFilter" class="form-input w-56" @change="resetToFirstPage">
+        <select id="audit-area" v-model="areaFilter" class="form-input w-full sm:w-56" @change="resetToFirstPage">
           <option value="">All areas</option>
           <option v-for="area in AREA_OPTIONS" :key="area.value" :value="area.value">{{ area.label }}</option>
         </select>
       </div>
-      <AppButton variant="ghost" size="sm" :disabled="!hasFilters" @click="clearFilters">Clear filters</AppButton>
+      <AppButton class="justify-self-start" variant="ghost" size="sm" :disabled="!hasFilters" @click="clearFilters">Clear filters</AppButton>
     </div>
     <p class="-mt-3 text-xs text-ink-muted">IP-based locations are approximate and may be unavailable for private or masked networks.</p>
 
@@ -52,8 +52,8 @@
                 {{ initials(entry.user_name) }}
               </span>
               <div class="min-w-0">
-                <p class="truncate text-sm font-semibold text-ink">{{ entry.user_name }}</p>
-                <p class="mt-0.5 text-xs text-ink-muted">{{ entry.user_role }} <span aria-hidden="true">·</span> {{ entry.user_username }}</p>
+                <p class="break-words text-sm font-semibold text-ink sm:truncate sm:whitespace-nowrap">{{ entry.user_name }}</p>
+                <p class="mt-0.5 break-words text-xs text-ink-muted">{{ entry.user_role }} <span aria-hidden="true">·</span> {{ entry.user_username }}</p>
               </div>
             </div>
             <div class="flex items-center gap-3 sm:gap-4">
