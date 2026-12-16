@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6 pb-6">
+  <div class="min-w-0 space-y-6 pb-6">
     <!-- Header with Breadcrumb and Actions -->
     <AppPageHeader
       :title="isResident ? 'My household' : 'Household records'"
@@ -57,13 +57,13 @@
 
     <template v-else>
     <!-- Filters & Search Toolbar -->
-    <div v-if="!isResident" class="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-3 sm:p-4">
+    <div v-if="!isResident" class="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3 sm:flex-row sm:flex-wrap sm:items-center sm:p-4">
       <span v-if="isMdrrmo" class="inline-flex items-center gap-2 rounded-md border border-navy-line bg-navy-soft px-3 py-2 text-xs font-semibold text-navy">
         {{ selectedBarangayName || 'Selected barangay' }}
         <button type="button" class="rounded-sm underline underline-offset-2 hover:text-navy-strong" @click="chooseAnotherBarangay">Change</button>
       </span>
 
-      <div class="relative min-w-[14rem] flex-1">
+      <div class="relative w-full min-w-0 sm:min-w-[14rem] sm:flex-1">
         <label for="household-search" class="sr-only">Search households</label>
         <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint" aria-hidden="true">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -79,12 +79,12 @@
         />
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
         <label for="priority-filter-select" class="sr-only">Filter by household vulnerability level</label>
         <select
           id="priority-filter-select"
           v-model="priorityFilter"
-          class="h-11 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
+          class="h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)] sm:w-auto"
         >
           <option value="">All vulnerability levels</option>
           <option value="High">High vulnerability</option>
@@ -95,12 +95,12 @@
         <select
           id="purok-filter-select"
           v-model="purokFilter"
-          class="h-11 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
+          class="h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)] sm:w-auto"
         >
           <option value="">All puroks</option>
           <option v-for="purok in purokOptions" :key="purok" :value="purok">{{ purok }}</option>
         </select>
-        <AppButton v-if="searchQuery || priorityFilter || purokFilter" variant="ghost" size="sm" @click="resetFilters">
+        <AppButton v-if="searchQuery || priorityFilter || purokFilter" variant="ghost" size="sm" class="w-full sm:w-auto" @click="resetFilters">
           Reset
         </AppButton>
       </div>
@@ -140,7 +140,7 @@
     </AppEmptyState>
 
     <div v-else-if="!isResident" class="overflow-hidden rounded-lg border border-line bg-surface">
-      <div class="overflow-x-auto">
+      <div class="sa-table-scroll overflow-x-auto">
         <table class="w-full text-left text-sm">
           <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
             <tr>

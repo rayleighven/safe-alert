@@ -8,20 +8,20 @@
       </nav>
       <div>
         <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Profile Settings</h1>
-        <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">Manage your system credentials, contact details, and account security.</p>
+        <p class="mt-1 text-sm font-medium text-slate-500">Manage your system credentials, contact details, and account security.</p>
       </div>
     </header>
 
     <div v-if="isLoading" class="rounded-2xl border border-slate-200/80 bg-white p-12 text-center text-xs text-slate-500 shadow-card">Loading profile...</div>
 
-    <form v-else @submit.prevent="handleSave" class="space-y-5 bg-white rounded-2xl border border-slate-200/80 shadow-card p-6">
+    <form v-else @submit.prevent="handleSave" class="space-y-5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card sm:p-6">
       <div class="flex flex-wrap items-center gap-4 border-b border-slate-100 pb-5">
         <div class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-xl font-bold text-blue-700">
           <MediaImage v-if="avatarPreview" :src="avatarPreview" alt="Profile picture preview" class="h-full w-full object-cover"><template #fallback>{{ initials }}</template></MediaImage>
           <span v-else>{{ initials }}</span>
         </div>
         <div>
-          <label for="avatar" class="inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
+          <label for="avatar" class="sa-file-button inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
             Choose profile picture
           </label>
           <input id="avatar" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleAvatarChange" />
@@ -150,13 +150,13 @@
       <button
         type="submit"
         :disabled="isSaving"
-        class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-semibold rounded-xl px-5 py-2.5 text-xs shadow-sm transition-colors"
+        class="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:bg-blue-300 sm:text-xs"
       >
         {{ isSaving ? 'Saving...' : 'Save Changes' }}
       </button>
     </form>
  
-    <div class="mt-6 bg-white rounded-2xl border border-slate-200/80 shadow-card p-6">
+    <div class="mt-6 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card sm:p-6">
       <h2 class="text-base font-bold text-slate-900 mb-1">Change Password</h2>
       <p class="text-xs text-slate-500 mb-5">Ensure your account uses a secure password with numbers and symbols.</p>
       <form @submit.prevent="handleChangePassword" class="space-y-4">

@@ -48,7 +48,7 @@
       <div class="grid grid-cols-1 gap-4 rounded-lg border border-line bg-surface p-5 text-sm sm:grid-cols-2 sm:p-6">
         <div>
           <span class="text-ink-muted">Contact Number</span>
-          <p class="text-ink"><a :href="`tel:${household.contact_number}`" class="underline-offset-4 transition-colors hover:text-navy hover:underline">{{ household.contact_number }}</a></p>
+          <p class="min-w-0 break-all text-ink"><a :href="`tel:${household.contact_number}`" class="sa-tap-inline break-all underline-offset-4 transition-colors hover:text-navy hover:underline">{{ household.contact_number }}</a></p>
         </div>
         <div>
           <span class="text-ink-muted">Total Members</span>
@@ -220,7 +220,7 @@
         </form>
 
         <div v-if="isResident" class="min-w-0 overflow-hidden rounded-lg border border-line">
-          <div class="overflow-x-auto">
+          <div class="sa-table-scroll overflow-x-auto">
             <table class="w-full min-w-[900px] table-fixed border-collapse text-left text-sm">
               <colgroup>
                 <col class="w-[22%]" />

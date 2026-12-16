@@ -1,0 +1,117 @@
+/*
+ * Phone-only layout and touch rules.
+ * ---------------------------------------------------------------------------
+ * Everything in this file is fenced to phone-sized viewports. Desktop and
+ * tablet layouts continue to use the base utilities in the components.
+ *
+ * The landscape clause matters because a phone in landscape is wider than the
+ * 640px `sm` breakpoint but still has a short, phone-shaped viewport. Tablets
+ * in landscape are much taller, so they are not matched.
+ */
+@media (max-width: 767.98px), (orientation: landscape) and (max-height: 480px) {
+  /* Let the app use the dynamic viewport height instead of a 100vh area that
+     mobile browser chrome can cover. */
+  .sa-app-shell {
+    height: 100dvh;
+  }
+
+  /* One consistent gutter for every staff module, plus room for phone notches
+     and the home indicator. */
+  .sa-app-main {
+    padding-top: 1rem;
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  }
+
+  /* Two older form screens brought their own page gutter and background.
+     Inside AppShell that doubled the phone gutter; keep their tablet/desktop
+     spacing untouched but let the shell own the phone spacing. */
+  .sa-legacy-page {
+    min-height: 0;
+    background-color: transparent;
+  }
+
+  .sa-legacy-page-body {
+    padding: 0;
+  }
+
+  .sa-mobile-navbar {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .sa-mobile-navbar-row {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+
+  .sa-mobile-drawer {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Forms on phones use 16px text so iOS does not zoom the page on focus, and
+     every text control gets a comfortable touch height. Checkboxes and radios
+     keep their native size and rely on their labels as the touch target. */
+  .sa-app-main input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']),
+  .sa-app-main select,
+  .sa-app-main textarea {
+    min-height: 2.75rem;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  /* Breadcrumbs stay available as full-height touch links instead of 20px
+     text runs. They still wrap normally when a title is long. */
+  .sa-app-main nav[aria-label='Breadcrumb'] a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  /* Phone buttons, button-styled links, and text actions all reach 44px. The
+     min-width keeps compact icon/text actions from becoming tiny targets. */
+  .sa-app-main button:not(.sr-only):not([hidden]),
+  .sa-button,
+  .sa-tap-inline,
+  .sa-file-button,
+  .sa-modal-overlay button,
+  .sa-modal-overlay .sa-tap-inline {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+
+  .sa-tap-inline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sa-file-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Tables keep their width inside their own scroll surface; the page itself
+     never has to scroll sideways. */
+  .sa-table-scroll {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* A phone-sized bottom sheet must clear the home indicator. */
+  .sa-modal-overlay {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .sa-modal-overlay--centered {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+
+  .sa-modal-panel {
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px));
+  }
+}

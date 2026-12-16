@@ -2,7 +2,7 @@
   <component
     :is="tag"
     v-bind="bindings"
-    :class="[baseClass, variantClass, sizeClass, block && 'w-full']"
+    :class="['sa-button', baseClass, variantClass, sizeClass, block && 'w-full']"
     :aria-disabled="disabled || loading ? 'true' : undefined"
     :tabindex="tag !== 'button' && (disabled || loading) ? -1 : undefined"
   >

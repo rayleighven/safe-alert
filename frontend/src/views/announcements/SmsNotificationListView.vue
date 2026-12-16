@@ -11,7 +11,7 @@
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">SMS Broadcasts</h1>
-          <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
+          <p class="mt-1 text-sm font-medium text-slate-500">
             Send emergency SMS to households, and review carrier delivery logs.
           </p>
         </div>
@@ -30,7 +30,7 @@
     </header>
 
     <!-- Dry Run / Simulation Mode Notice -->
-    <div class="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 text-xs sm:text-sm text-amber-900 shadow-xs">
+    <div class="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 text-sm text-amber-900 shadow-xs">
       <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />
@@ -196,8 +196,8 @@
       >
         <!-- Header & Status Pill -->
         <div class="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <h2 class="text-base font-bold text-slate-900">{{ n.subject }}</h2>
+          <div class="min-w-0">
+            <h2 class="break-words text-base font-bold text-slate-900">{{ n.subject }}</h2>
             <p class="mt-0.5 text-xs text-slate-400 font-medium">
               Target: <span class="text-slate-600 font-semibold">{{ n.recipient_type }}</span>
               · {{ n.sent_at ? 'Sent' : 'Created' }} {{ formatDate(n.sent_at || n.created_at) }}
@@ -210,12 +210,12 @@
         </div>
 
         <!-- Message Preview -->
-        <p class="mt-3 text-xs sm:text-sm text-slate-700 bg-slate-50/70 rounded-xl p-3.5 border border-slate-100 whitespace-pre-line leading-relaxed font-mono">
+        <p class="mt-3 whitespace-pre-line rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 font-mono text-sm leading-relaxed text-slate-700">
           {{ n.message_body }}
         </p>
 
         <!-- Sent Counts Summary -->
-        <div class="mt-3 flex items-center gap-3 text-xs text-slate-500 font-medium tabular-nums">
+        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium tabular-nums text-slate-500">
           <span class="text-emerald-700 font-bold">{{ n.sent_count }} delivered</span>
           <span>·</span>
           <span class="text-red-700 font-bold">{{ n.failed_count }} failed</span>
@@ -236,9 +236,9 @@
             </svg>
           </button>
 
-          <div v-if="expandedLogs[n.sms_id]" class="mt-3 overflow-x-auto rounded-xl border border-slate-100">
+          <div v-if="expandedLogs[n.sms_id]" class="sa-table-scroll mt-3 overflow-x-auto rounded-xl border border-slate-100">
             <p v-if="!n.logs" class="px-3 py-3 text-xs text-slate-500">Loading delivery log…</p>
-            <table v-else class="w-full text-left text-xs">
+            <table v-else class="w-full min-w-[32rem] text-left text-xs md:min-w-0">
               <thead class="border-b border-slate-100 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
                   <th class="py-2 px-3">Contact Number</th>

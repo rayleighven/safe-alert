@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6 pb-6">
+  <div class="min-w-0 space-y-6 pb-6">
     <header class="space-y-3">
       <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label="Breadcrumb">
         <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
@@ -8,11 +8,11 @@
       </nav>
       <div>
         <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Archives</h1>
-        <p class="mt-1 text-xs font-medium text-slate-500 sm:text-sm">View and restore archived records.</p>
+        <p class="mt-1 text-sm font-medium text-slate-500">View and restore archived records.</p>
       </div>
     </header>
 
-    <div class="flex flex-wrap gap-2" role="tablist" aria-label="Archived modules">
+    <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="tablist" aria-label="Archived modules">
       <button
         v-for="tab in tabs"
         :key="tab.key"
@@ -48,8 +48,8 @@
     </div>
 
     <div v-else class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs sm:text-sm">
+      <div class="sa-table-scroll overflow-x-auto">
+        <table class="w-full min-w-[44rem] text-left text-xs sm:text-sm md:min-w-0">
           <thead class="border-b border-slate-200/70 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
               <th v-for="column in currentColumns" :key="column.key" scope="col" class="px-4 py-3">{{ column.label }}</th>

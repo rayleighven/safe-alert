@@ -6,6 +6,7 @@ import { SESSION_ENDED_EVENT } from './services/sessionEvents'
 import router from './router'
 import './styles/tokens.css'
 import './assets/main.css'
+import './styles/mobile.css'
  
 const app = createApp(App)
 installRequiredFieldValidation()

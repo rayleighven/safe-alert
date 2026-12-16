@@ -162,7 +162,7 @@
             :key="group.name"
             class="grid grid-cols-[5.5rem_minmax(0,1fr)_2.5rem] items-center gap-3"
           >
-            <span class="truncate text-sm font-medium text-ink-secondary" :title="group.name">{{ group.name }}</span>
+            <span class="break-words text-sm font-medium leading-snug text-ink-secondary sm:truncate" :title="group.name">{{ group.name }}</span>
             <div
               class="h-2.5 overflow-hidden rounded-full bg-line"
               role="img"
@@ -201,7 +201,7 @@
             <h2 class="text-lg font-semibold tracking-tight text-ink">Hazard exposure maps</h2>
             <p class="mt-0.5 text-sm text-ink-muted">Project NOAH references and flood/surge overlays</p>
           </div>
-          <router-link to="/hazard-maps" class="shrink-0 rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
+          <router-link to="/hazard-maps" class="sa-tap-inline shrink-0 rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
             View all maps →
           </router-link>
         </div>
@@ -210,55 +210,59 @@
           <article
             v-for="hazardMap in hazardMaps.slice(0, 3)"
             :key="hazardMap.map_id"
-            class="flex min-w-0 items-center gap-3.5 py-3"
+            class="flex min-w-0 flex-col gap-3 py-3 sm:flex-row sm:items-center sm:gap-3.5"
           >
-            <div
-              v-if="hazardMap.map_image"
-              class="group/img relative h-14 w-16 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line"
-              title="Click to preview full map"
-              @click="openMapPreview(hazardMap)"
-            >
-              <MediaImage :src="hazardMap.map_image" alt="" class="h-full w-full object-cover transition-transform duration-300 group-hover/img:scale-105" />
-              <div class="absolute inset-0 flex items-center justify-center bg-[rgba(16,26,36,0.55)] text-white opacity-0 transition-opacity duration-150 group-hover/img:opacity-100">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
-                </svg>
+            <div class="flex min-w-0 items-center gap-3.5 sm:flex-1">
+              <div
+                v-if="hazardMap.map_image"
+                class="group/img relative h-14 w-16 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line"
+                title="Click to preview full map"
+                @click="openMapPreview(hazardMap)"
+              >
+                <MediaImage :src="hazardMap.map_image" alt="" class="h-full w-full object-cover transition-transform duration-300 group-hover/img:scale-105" />
+                <div class="absolute inset-0 flex items-center justify-center bg-[rgba(16,26,36,0.55)] text-white opacity-0 transition-opacity duration-150 group-hover/img:opacity-100">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+                  </svg>
+                </div>
+              </div>
+              <span v-else class="flex h-14 w-16 shrink-0 items-center justify-center rounded-md border border-navy-line bg-navy-soft text-[11px] font-semibold text-navy">
+                {{ hazardMap.hazard_type }}
+              </span>
+              <div class="min-w-0 flex-1 cursor-pointer" @click="openMapPreview(hazardMap)">
+                <p class="break-words text-sm font-semibold text-ink transition-colors hover:text-navy sm:truncate">{{ hazardMap.map_title }}</p>
+                <p class="mt-0.5 text-xs text-ink-muted">{{ hazardMap.hazard_type }} · {{ hazardMap.source }}</p>
               </div>
             </div>
-            <span v-else class="flex h-14 w-16 shrink-0 items-center justify-center rounded-md border border-navy-line bg-navy-soft text-[11px] font-semibold text-navy">
-              {{ hazardMap.hazard_type }}
-            </span>
-            <div class="min-w-0 flex-1 cursor-pointer" @click="openMapPreview(hazardMap)">
-              <p class="truncate text-sm font-semibold text-ink transition-colors hover:text-navy">{{ hazardMap.map_title }}</p>
-              <p class="mt-0.5 text-xs text-ink-muted">{{ hazardMap.hazard_type }} · {{ hazardMap.source }}</p>
+            <div class="flex flex-wrap items-center gap-3.5 sm:flex-nowrap">
+              <button
+                type="button"
+                class="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink-faint hover:bg-sunken"
+                title="Preview full map"
+                @click="openMapPreview(hazardMap)"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+                </svg>
+                <span>Preview</span>
+              </button>
+              <router-link
+                v-if="isInteractiveNoahMap(hazardMap)"
+                :to="{ name: 'hazard-map-interactive', params: { id: hazardMap.map_id } }"
+                class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-ok-line bg-ok-soft px-3 text-xs font-semibold text-ok transition-colors hover:bg-ok-line"
+              >
+                Open map
+              </router-link>
+              <a
+                v-else-if="hazardMap.map_url"
+                :href="hazardMap.map_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-navy-line bg-navy-soft px-3 text-xs font-semibold text-navy transition-colors hover:bg-navy-line"
+              >
+                Open link
+              </a>
             </div>
-            <button
-              type="button"
-              class="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink-faint hover:bg-sunken"
-              title="Preview full map"
-              @click="openMapPreview(hazardMap)"
-            >
-              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
-              </svg>
-              <span>Preview</span>
-            </button>
-            <router-link
-              v-if="isInteractiveNoahMap(hazardMap)"
-              :to="{ name: 'hazard-map-interactive', params: { id: hazardMap.map_id } }"
-              class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-ok-line bg-ok-soft px-3 text-xs font-semibold text-ok transition-colors hover:bg-ok-line"
-            >
-              Open map
-            </router-link>
-            <a
-              v-else-if="hazardMap.map_url"
-              :href="hazardMap.map_url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-navy-line bg-navy-soft px-3 text-xs font-semibold text-navy transition-colors hover:bg-navy-line"
-            >
-              Open link
-            </a>
           </article>
           <p v-if="hazardMapTotal > 3" class="pt-3 text-right text-xs text-ink-faint">
             +{{ hazardMapTotal - 3 }} more map reference(s) available
@@ -276,7 +280,7 @@
             <h2 class="text-lg font-semibold tracking-tight text-ink">Evacuation centers</h2>
             <p class="mt-0.5 text-sm text-ink-muted">Live capacity and occupancy tracking</p>
           </div>
-          <router-link to="/evacuation-centers" class="shrink-0 rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
+          <router-link to="/evacuation-centers" class="sa-tap-inline shrink-0 rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
             Manage centers →
           </router-link>
         </div>
@@ -289,8 +293,8 @@
           >
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
-                <p class="truncate text-sm font-semibold text-ink">{{ center.name }}</p>
-                <p class="mt-0.5 truncate text-xs text-ink-muted">{{ center.address }}</p>
+                <p class="break-words text-sm font-semibold text-ink sm:truncate">{{ center.name }}</p>
+                <p class="mt-0.5 break-words text-xs text-ink-muted sm:truncate">{{ center.address }}</p>
               </div>
               <div class="shrink-0 text-right">
                 <span class="text-sm font-semibold text-ink tabular-nums">
@@ -320,7 +324,7 @@
             <h2 class="text-lg font-semibold tracking-tight text-ink">Recent system updates</h2>
             <p class="mt-0.5 text-sm text-ink-muted">Announcements, warnings, and SMS broadcast activity</p>
           </div>
-          <router-link to="/announcements" class="shrink-0 rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
+          <router-link to="/announcements" class="sa-tap-inline shrink-0 rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
             All updates →
           </router-link>
         </div>
@@ -402,12 +406,12 @@
           <h2 class="text-lg font-semibold tracking-tight text-ink">Highest vulnerability households</h2>
           <p class="mt-0.5 text-sm text-ink-muted">Top households flagged for pre-emptive disaster evacuation</p>
         </div>
-        <router-link to="/households" class="rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
+        <router-link to="/households" class="sa-tap-inline rounded-sm text-sm font-semibold text-navy transition-colors hover:text-navy-strong">
           View all households →
         </router-link>
       </div>
 
-      <div v-if="topPriorityHouseholds.length" class="mt-4 overflow-x-auto">
+      <div v-if="topPriorityHouseholds.length" class="sa-table-scroll mt-4 overflow-x-auto">
         <table class="w-full min-w-[600px] text-left text-sm">
           <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
             <tr>
@@ -450,7 +454,7 @@
     <Teleport to="body">
       <div
         v-if="previewMap"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(16,26,36,0.72)] p-3 sm:p-6"
+        class="sa-modal-overlay sa-modal-overlay--centered fixed inset-0 z-50 flex items-center justify-center bg-[rgba(16,26,36,0.72)] p-3 sm:p-6"
         role="dialog"
         aria-modal="true"
         aria-labelledby="dashboard-map-preview-title"

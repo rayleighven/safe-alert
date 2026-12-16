@@ -118,7 +118,7 @@ onMounted(async () => {
 
       <div>
         <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Preparedness Reports</h1>
-        <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">
+        <p class="mt-1 text-sm font-medium text-slate-500">
           Generate official PDF documentation, household vulnerability assessments, and center readiness audits.
         </p>
       </div>
@@ -138,7 +138,7 @@ onMounted(async () => {
             Print the municipality-wide report or choose one barangay to use its own letterhead and records.
           </p>
         </div>
-        <div class="min-w-[16rem]">
+        <div class="w-full sm:w-auto sm:min-w-[16rem]">
           <label for="report-barangay" class="sr-only">Report barangay</label>
           <select
             id="report-barangay"
@@ -158,7 +158,7 @@ onMounted(async () => {
     <div class="grid gap-4 md:grid-cols-2">
       <!-- Household Report Section -->
       <section v-if="canViewHouseholdReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" :class="canViewCenterReport ? '' : 'md:col-span-2'">
-        <div class="flex items-start gap-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
           <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
             <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m7-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 9v-1a4 4 0 0 0-3-3.87m-1-12a4 4 0 0 1 0 7.75" />
@@ -166,17 +166,17 @@ onMounted(async () => {
           </span>
           <div class="min-w-0 flex-1">
             <h2 class="text-base font-bold text-slate-900">Household Readiness Report</h2>
-            <p class="mt-1 text-xs sm:text-sm text-slate-500 leading-relaxed">
+            <p class="mt-1 text-sm leading-relaxed text-slate-500">
               Complete inventory including household number, head of family, purok, member count, and prototype CART screening fields. The prototype scores are not validated risk probabilities or evacuation recommendations.
             </p>
 
             <div class="mt-4 flex flex-wrap items-center gap-3">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
                 <label for="priority-filter" class="text-xs font-bold uppercase tracking-wider text-slate-600">Filter priority:</label>
                 <select
                   id="priority-filter"
                   v-model="householdPriorityFilter"
-                  class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none sm:w-auto"
                 >
                   <option value="">All Priorities</option>
                   <option value="High">High Priority Only</option>
@@ -185,12 +185,12 @@ onMounted(async () => {
                 </select>
               </div>
 
-              <div class="flex items-center gap-2">
+              <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
                 <label for="household-layout" class="text-xs font-bold uppercase tracking-wider text-slate-600">Print layout:</label>
                 <select
                   id="household-layout"
                   v-model="householdLayout"
-                  class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none sm:w-auto"
                 >
                   <option value="full">Full details</option>
                   <option value="names">Names &amp; puroks only</option>
@@ -216,7 +216,7 @@ onMounted(async () => {
 
       <!-- Evacuation Center Report Section -->
       <section v-if="canViewCenterReport" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card sm:p-6" :class="canViewHouseholdReport ? '' : 'md:col-span-2'">
-        <div class="flex items-start gap-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
           <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100">
             <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="m3 10 9-6 9 6v10H3V10Zm6 10v-6h6v6" />
@@ -224,7 +224,7 @@ onMounted(async () => {
           </span>
           <div class="min-w-0 flex-1">
             <h2 class="text-base font-bold text-slate-900">Evacuation Center Report</h2>
-            <p class="mt-1 text-xs sm:text-sm text-slate-500 leading-relaxed">
+            <p class="mt-1 text-sm leading-relaxed text-slate-500">
               Shelter status, assigned facilities, maximum person capacity, live occupancy rates, and facility coordinator contacts.
             </p>
 
@@ -271,7 +271,7 @@ onMounted(async () => {
     <Teleport to="body">
       <div
         v-if="preview"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-2 sm:p-5"
+        class="sa-modal-overlay sa-modal-overlay--centered fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 backdrop-blur-xs sm:p-5"
         role="dialog"
         aria-modal="true"
         aria-labelledby="report-preview-title"
@@ -289,7 +289,7 @@ onMounted(async () => {
                 :href="preview.objectUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex min-h-9 items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                class="sa-tap-inline inline-flex min-h-9 items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Open in tab
               </a>

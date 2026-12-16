@@ -12,8 +12,8 @@
 
     <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div class="min-w-0 max-w-2xl">
-        <h1 class="text-[1.75rem] font-bold leading-tight tracking-tight text-ink">{{ title }}</h1>
-        <p v-if="description" class="mt-1.5 text-base leading-relaxed text-ink-muted">{{ description }}</p>
+        <h1 class="break-words text-[1.75rem] font-bold leading-tight tracking-tight text-ink">{{ title }}</h1>
+        <p v-if="description" class="mt-1.5 break-words text-base leading-relaxed text-ink-muted">{{ description }}</p>
         <slot name="meta" />
       </div>
       <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2.5">

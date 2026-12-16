@@ -1,12 +1,11 @@
 <template>
-  <div class="min-h-screen bg-slate-50">
-    <AppNavBar />
-    <main class="w-full min-w-0 p-4 sm:p-6">
+  <div class="sa-legacy-page min-w-0 sm:min-h-screen sm:bg-slate-50">
+    <div class="sa-legacy-page-body w-full min-w-0 p-0 sm:p-6">
       <h1 class="text-2xl font-bold text-slate-800 mb-6">
         {{ isEditMode ? 'Edit Announcement' : 'New Announcement' }}
       </h1>
 
-      <form @submit.prevent="handleSubmit" class="space-y-4 bg-white rounded-xl shadow-sm p-6">
+      <form @submit.prevent="handleSubmit" class="space-y-4 rounded-xl bg-white p-4 shadow-sm sm:p-6">
         <div v-if="isMdrrmo">
           <label class="block text-sm font-medium text-slate-700 mb-1">Barangay</label>
           <select
@@ -44,14 +43,14 @@
           The announcement is posted immediately. Its posting date is recorded automatically, and the Barangay Secretary can archive it when needed.
         </p>
 
-        <label class="flex items-center gap-2 text-sm">
+        <label class="sa-tap-inline flex items-center gap-2 text-sm">
           <input type="checkbox" v-model="form.is_public" /> Visible to Residents (public)
         </label>
 
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-1">Image (optional)</label>
           <div class="flex items-center gap-3">
-            <label for="announcement-image" class="inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
+            <label for="announcement-image" class="sa-file-button inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
               Choose Image
             </label>
             <input id="announcement-image" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleImageChange" />
@@ -84,7 +83,7 @@
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-2">Categories</label>
           <div class="flex gap-4 flex-wrap">
-            <label v-for="cat in categoryOptions" :key="cat" class="flex items-center gap-2 text-sm">
+            <label v-for="cat in categoryOptions" :key="cat" class="sa-tap-inline flex items-center gap-2 text-sm">
               <input type="checkbox" :value="cat" v-model="selectedCategories" /> {{ cat }}
             </label>
           </div>
@@ -100,12 +99,12 @@
           >
             {{ isSaving ? 'Saving...' : isEditMode ? 'Save Changes' : 'Post Announcement' }}
           </button>
-          <router-link to="/announcements" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium rounded-lg px-4 py-2">
+          <router-link to="/announcements" class="sa-tap-inline rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-700 hover:bg-slate-300">
             Cancel
           </router-link>
         </div>
       </form>
-    </main>
+    </div>
   </div>
 </template>
 
@@ -113,7 +112,6 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import AppNavBar from '@/components/AppNavBar.vue'
 import MediaImage from '@/components/MediaImage.vue'
 import * as announcementsApi from '@/services/announcementsApi'
 import * as coreApi from '@/services/coreApi'

@@ -30,12 +30,12 @@
         <ImageWithFallback :src="center.photo || center.photo_url" :alt="`${center.name} photo`" img-class="h-64 w-full object-cover" fallback-class="h-64 w-full" />
       </div>
 
-      <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Center facts">
-        <div class="rounded-lg border border-line bg-surface p-5">
+      <section class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Center facts">
+        <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
           <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Capacity</p>
           <p class="mt-2 text-2xl font-bold leading-none tracking-tight text-ink tabular-nums">{{ center.capacity }}</p>
         </div>
-        <div class="rounded-lg border border-line bg-surface p-5">
+        <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
           <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Current occupancy</p>
           <p class="mt-2 text-2xl font-bold leading-none tracking-tight text-ink tabular-nums">{{ center.current_occupancy }}</p>
           <AppProgress
@@ -44,17 +44,17 @@
             :label="`${center.name}: ${center.current_occupancy} of ${center.capacity} occupied`"
           />
         </div>
-        <div class="rounded-lg border border-line bg-surface p-5">
+        <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
           <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Contact person</p>
-          <p class="mt-2 text-base font-semibold text-ink">{{ center.contact_person || '—' }}</p>
+          <p class="mt-2 break-words text-base font-semibold text-ink">{{ center.contact_person || '—' }}</p>
         </div>
-        <div class="rounded-lg border border-line bg-surface p-5">
+        <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
           <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Contact number</p>
-          <p class="mt-2 text-base font-semibold text-ink">
+          <p class="mt-2 break-all text-base font-semibold text-ink">
             <a
               v-if="center.contact_number"
               :href="`tel:${center.contact_number}`"
-              class="rounded-sm underline-offset-4 transition-colors hover:text-navy hover:underline"
+              class="sa-tap-inline break-all rounded-sm underline-offset-4 transition-colors hover:text-navy hover:underline"
             >{{ center.contact_number }}</a>
             <span v-else class="font-normal text-ink-faint">Not provided</span>
           </p>
@@ -225,7 +225,7 @@
           </div>
         </form>
 
-        <div v-if="centerRecords.length" class="mt-4 overflow-x-auto">
+        <div v-if="centerRecords.length" class="sa-table-scroll mt-4 overflow-x-auto">
           <table class="w-full min-w-[38rem] text-left text-sm">
             <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
               <tr>
@@ -269,7 +269,7 @@
     <div v-else-if="isLoading" class="space-y-4" role="status">
       <span class="sr-only">Loading evacuation center…</span>
       <AppSkeleton height="1.75rem" width="14rem" />
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <AppSkeleton v-for="index in 4" :key="index" height="6rem" />
       </div>
     </div>

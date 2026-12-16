@@ -1,22 +1,22 @@
 <template>
-  <nav v-if="standalone" class="sticky top-0 z-30 border-b border-line bg-surface">
-    <div class="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+  <nav v-if="standalone" class="sa-mobile-navbar sticky top-0 z-30 border-b border-line bg-surface">
+    <div class="sa-mobile-navbar-row flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
       <!-- Mobile Logo and Role -->
-      <router-link :to="{ name: 'landing' }" class="flex items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]" aria-label="SAFE-ALERT landing page" @click="closeMenu">
-        <img :src="safeAlertLogo" alt="SAFE-ALERT logo" class="h-9 w-9 object-contain" />
-        <div>
+      <router-link :to="{ name: 'landing' }" class="sa-tap-inline flex min-w-0 items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]" aria-label="SAFE-ALERT landing page" @click="closeMenu">
+        <img :src="safeAlertLogo" alt="SAFE-ALERT logo" class="h-9 w-9 shrink-0 object-contain" />
+        <div class="min-w-0">
           <span class="block text-base font-bold leading-none tracking-tight text-ink">SAFE-ALERT</span>
-          <span class="mt-1 block text-xs font-medium leading-tight text-ink-faint">{{ authStore.user?.role || 'Community Readiness' }}</span>
+          <span class="mt-1 block break-words text-xs font-medium leading-tight text-ink-faint">{{ authStore.user?.role || 'Community Readiness' }}</span>
         </div>
       </router-link>
 
       <!-- Current Time + Hamburger -->
-      <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center gap-2">
         <CurrentDateTime class="hidden sm:flex" />
 
         <button
           type="button"
-          class="flex h-12 w-12 items-center justify-center rounded-md border border-line text-ink-secondary transition-colors hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
+          class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-line text-ink-secondary transition-colors hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
           :aria-expanded="isMenuOpen"
           aria-controls="mobile-navigation"
           aria-label="Toggle navigation menu"
@@ -45,7 +45,7 @@
       v-if="isMenuOpen"
       id="mobile-navigation"
       ref="drawerRef"
-      class="fixed inset-y-0 right-0 z-50 flex w-full max-w-xs flex-col bg-navy-chrome text-ink-inverse shadow-[var(--sa-shadow-2)]"
+      class="sa-mobile-drawer fixed inset-y-0 right-0 z-50 flex w-full max-w-xs flex-col bg-navy-chrome text-ink-inverse shadow-[var(--sa-shadow-2)]"
       role="dialog"
       aria-modal="true"
       aria-label="Mobile Navigation"
@@ -53,7 +53,7 @@
     >
       <!-- Drawer Header -->
       <div class="flex h-16 shrink-0 items-center justify-between border-b border-line-inverse px-4">
-        <router-link to="/" class="flex items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" aria-label="SAFE-ALERT landing page" @click="closeMenu">
+        <router-link to="/" class="sa-tap-inline flex items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" aria-label="SAFE-ALERT landing page" @click="closeMenu">
           <img :src="safeAlertLogo" alt="" class="h-8 w-8 object-contain" />
           <span class="text-base font-bold tracking-wide text-white">SAFE-ALERT</span>
         </router-link>

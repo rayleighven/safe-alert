@@ -1,12 +1,11 @@
 <template>
-  <div class="min-h-screen bg-slate-50">
-    <AppNavBar />
-    <main class="w-full min-w-0 p-4 sm:p-6">
+  <div class="sa-legacy-page min-w-0 sm:min-h-screen sm:bg-slate-50">
+    <div class="sa-legacy-page-body w-full min-w-0 p-0 sm:p-6">
       <h1 class="text-2xl font-bold text-slate-800 mb-6">
         {{ isEditMode ? 'Edit Hazard Map Reference' : 'New Hazard Map Reference' }}
       </h1>
 
-      <form @submit.prevent="handleSubmit" class="space-y-4 bg-white rounded-xl shadow-sm p-6">
+      <form @submit.prevent="handleSubmit" class="space-y-4 rounded-xl bg-white p-4 shadow-sm sm:p-6">
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-1">Map Title</label>
           <input
@@ -49,7 +48,7 @@
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-1">Map Image</label>
           <div class="flex items-center gap-3">
-            <label for="map-image" class="inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
+            <label for="map-image" class="sa-file-button inline-flex cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
               Choose Image
             </label>
             <input id="map-image" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="handleImageChange" />
@@ -97,19 +96,18 @@
           >
             {{ isSaving ? 'Saving...' : isEditMode ? 'Save Changes' : 'Add Map Reference' }}
           </button>
-          <router-link to="/hazard-maps" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium rounded-lg px-4 py-2">
+          <router-link to="/hazard-maps" class="sa-tap-inline rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-700 hover:bg-slate-300">
             Cancel
           </router-link>
         </div>
       </form>
-    </main>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import AppNavBar from '@/components/AppNavBar.vue'
 import MediaImage from '@/components/MediaImage.vue'
 import * as mapsApi from '@/services/mapsApi'
 import { confirmAction } from '@/services/confirm'

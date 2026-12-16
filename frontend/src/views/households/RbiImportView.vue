@@ -158,7 +158,7 @@
         </div>
 
         <div class="mt-5 overflow-hidden rounded-xl border border-slate-200">
-          <div class="overflow-x-auto">
+          <div class="sa-table-scroll overflow-x-auto">
             <table class="w-full min-w-[700px] text-left text-xs">
               <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                 <tr>

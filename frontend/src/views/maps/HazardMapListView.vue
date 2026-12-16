@@ -146,7 +146,7 @@
 
           <!-- Title & Hazard Badge -->
           <div class="flex items-start justify-between gap-3 mb-2">
-            <h3 class="text-base font-bold text-slate-900 group-hover:text-blue-600 transition-colors">{{ map.map_title }}</h3>
+            <h3 class="min-w-0 break-words text-base font-bold text-slate-900 transition-colors group-hover:text-blue-600">{{ map.map_title }}</h3>
             <span :class="hazardBadgeClass(map.hazard_type)" class="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold">
               {{ map.hazard_type }}
             </span>
@@ -176,7 +176,7 @@
             <router-link
               v-if="map.source === 'Project NOAH' && NOAH_HAZARD_LAYERS[map.hazard_type]"
               :to="{ name: 'hazard-map-interactive', params: { id: map.map_id } }"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 font-bold text-emerald-700 hover:bg-emerald-100 transition-colors"
+              class="sa-tap-inline inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 font-bold text-emerald-700 transition-colors hover:bg-emerald-100"
             >
               <span>Interactive Map &rarr;</span>
             </router-link>
@@ -187,7 +187,7 @@
               :href="map.map_url"
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors"
+              class="sa-tap-inline inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-blue-600"
             >
               <span>Open Resource</span>
               <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
@@ -199,7 +199,7 @@
 
           <!-- Admin Controls -->
           <div v-if="canManageMaps" class="flex items-center gap-2.5">
-            <router-link :to="{ name: 'hazard-map-edit', params: { id: map.map_id } }" class="font-medium text-slate-500 hover:text-blue-600">
+            <router-link :to="{ name: 'hazard-map-edit', params: { id: map.map_id } }" class="sa-tap-inline font-medium text-slate-500 hover:text-blue-600">
               Edit
             </router-link>
             <button v-if="isSecretary" type="button" @click="handleArchive(map.map_id)" class="font-medium text-slate-400 hover:text-red-600">

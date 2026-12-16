@@ -5,7 +5,7 @@
     it. Only the <main> pane scrolls, which is what keeps long tables (e.g. the
     accounts list) from dragging the sidebar up with them.
   -->
-  <div class="fixed inset-0 flex h-screen min-h-0 w-full overflow-clip bg-paper">
+  <div class="sa-app-shell fixed inset-0 flex h-screen min-h-0 w-full overflow-clip bg-paper">
     <a
       href="#staff-main"
       class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-ink focus:shadow-[var(--sa-shadow-2)]"
@@ -17,7 +17,7 @@
 
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
       <TopBar />
-      <main id="staff-main" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8 lg:py-6 2xl:px-10">
+      <main id="staff-main" class="sa-app-main min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-6 lg:px-8 lg:py-6 2xl:px-10">
         <div class="w-full min-w-0">
           <slot />
         </div>

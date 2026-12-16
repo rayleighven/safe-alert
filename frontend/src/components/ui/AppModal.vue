@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div
-      class="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(16,26,36,0.55)] sm:items-center sm:p-6"
+      class="sa-modal-overlay fixed inset-0 z-50 flex items-end justify-center bg-[rgba(16,26,36,0.55)] sm:items-center sm:p-6"
       role="presentation"
       @click.self="requestClose"
     >
@@ -13,7 +13,7 @@
         :aria-describedby="description ? resolvedDescriptionId : undefined"
         tabindex="-1"
         :class="[
-          'flex max-h-[92vh] w-full flex-col overflow-hidden border border-line bg-surface shadow-[var(--sa-shadow-2)] outline-none',
+          'sa-modal-panel flex max-h-[92vh] w-full flex-col overflow-hidden border border-line bg-surface shadow-[var(--sa-shadow-2)] outline-none',
           'rounded-t-xl sm:rounded-xl',
           sizeClass,
         ]"

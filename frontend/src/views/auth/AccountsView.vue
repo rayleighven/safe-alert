@@ -1,28 +1,29 @@
 <template>
-  <div class="space-y-6 pb-6">
+  <div class="min-w-0 space-y-6 pb-6">
     <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
+      <div class="min-w-0">
         <nav class="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-2" aria-label="Breadcrumb">
           <router-link :to="{ name: 'dashboard' }" class="transition-colors hover:text-blue-600">SAFE-ALERT</router-link>
           <span class="text-slate-300" aria-hidden="true">/</span>
           <span class="text-slate-800">Accounts</span>
         </nav>
         <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Barangay Accounts</h1>
-        <p class="mt-1 text-xs sm:text-sm font-medium text-slate-500">Authorized system personnel and resident accounts registered under {{ barangayName }}.</p>
+        <p class="mt-1 text-sm font-medium text-slate-500">Authorized system personnel and resident accounts registered under {{ barangayName }}.</p>
       </div>
-      <div class="flex w-full flex-wrap gap-3 sm:w-auto lg:flex-nowrap">
-        <label class="relative block min-w-0 flex-1 sm:w-72">
+      <div class="flex w-full flex-col gap-3 md:w-auto md:flex-row md:flex-wrap lg:flex-nowrap">
+        <label class="relative block w-full min-w-0 md:w-72 md:flex-1">
           <span class="sr-only">Search accounts</span>
           <input v-model="search" type="search" placeholder="Search name, username, or purok..." class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
         </label>
-        <label class="block min-w-36 sm:w-40">
+        <div class="grid grid-cols-2 gap-3 md:contents">
+        <label class="block min-w-0 md:min-w-36 md:w-40">
           <span class="sr-only">Filter accounts by purok</span>
           <select v-model="purokFilter" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
             <option value="">All puroks</option>
             <option v-for="purok in availablePuroks" :key="purok" :value="purok">{{ purok }}</option>
           </select>
         </label>
-        <label class="block min-w-32 sm:w-36">
+        <label class="block min-w-0 md:min-w-32 md:w-36">
           <span class="sr-only">Filter accounts by status</span>
           <select v-model="statusFilter" class="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
             <option value="">All statuses</option>
@@ -31,12 +32,15 @@
             <option value="Archived">Archived</option>
           </select>
         </label>
-        <button type="button" class="rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50" @click="toggleResidentForm">
+        </div>
+        <div class="grid grid-cols-1 gap-2 md:contents">
+        <button type="button" class="w-full rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-50 md:w-auto" @click="toggleResidentForm">
           {{ showResidentCreateForm ? 'Close resident form' : 'Add resident account' }}
         </button>
-        <button type="button" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700" @click="showCreateForm = !showCreateForm">
+        <button type="button" class="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 md:w-auto" @click="showCreateForm = !showCreateForm">
           {{ showCreateForm ? 'Close form' : 'Add account' }}
         </button>
+        </div>
       </div>
     </div>
 
@@ -220,7 +224,114 @@
     <div v-if="isLoading" class="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm">Loading accounts...</div>
     <div v-else-if="errorMessage" class="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ errorMessage }}</div>
     <div v-else class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div class="overflow-x-auto" :class="isPageLoading ? 'opacity-60 transition-opacity' : ''">
+      <!-- Phones: one scannable card per account, with the role, purok, and
+           status controls kept in view instead of off to the right of a table. -->
+      <div class="md:hidden">
+        <ul v-if="filteredAccounts.length" class="divide-y divide-slate-100">
+          <li v-for="account in filteredAccounts" :key="account.user_id" class="min-w-0 p-4">
+            <div class="flex items-start gap-3">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+                <MediaImage v-if="account.avatar" :src="account.avatar" alt="" class="h-full w-full object-cover"><template #fallback>{{ initials(account) }}</template></MediaImage>
+                <span v-else>{{ initials(account) }}</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <button
+                  v-if="account.role === 'Resident' && account.resident_household_id"
+                  type="button"
+                  class="flex min-h-11 w-full flex-col items-start justify-center rounded-sm text-left font-semibold text-slate-800 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-700"
+                  :aria-expanded="expandedHouseholdUserId === account.user_id"
+                  :aria-label="`${expandedHouseholdUserId === account.user_id ? 'Hide' : 'View'} household members for ${account.username}`"
+                  @click="toggleHouseholdMembers(account)"
+                >
+                  <span class="break-words">{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</span>
+                  <span class="mt-0.5 text-xs font-medium text-blue-700">{{ expandedHouseholdUserId === account.user_id ? 'Hide household members' : 'View household members' }}</span>
+                </button>
+                <p v-else class="break-words font-semibold text-slate-800">{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</p>
+                <p class="mt-0.5 break-all text-xs text-slate-500">@{{ account.username }}<a v-if="account.email" :href="`mailto:${account.email}`" class="hover:text-blue-700">{{ account.email }}</a></p>
+              </div>
+            </div>
+
+            <dl class="mt-3 grid grid-cols-2 gap-3">
+              <div class="min-w-0">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Role</dt>
+                <dd class="mt-1 break-words text-sm text-slate-700">{{ account.role }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Assigned purok</dt>
+                <dd class="mt-1">
+                  <template v-if="account.role === 'Barangay Healthworker'">
+                    <label class="sr-only" :for="`mobile-purok-${account.user_id}`">Assigned purok for {{ account.username }}</label>
+                    <select
+                      :id="`mobile-purok-${account.user_id}`"
+                      :value="account.assigned_purok || ''"
+                      :disabled="savingPurokId === account.user_id || account.status === 'Archived'"
+                      class="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait disabled:bg-slate-100"
+                      @change="handlePurokChange(account, $event)"
+                    >
+                      <option value="" disabled>Select purok</option>
+                      <option v-for="purok in purokChoicesFor(account)" :key="purok" :value="purok">{{ purok }}</option>
+                    </select>
+                  </template>
+                  <span v-else class="break-words text-sm text-slate-600">{{ account.assigned_purok || '—' }}</span>
+                </dd>
+              </div>
+              <div class="col-span-2 min-w-0">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</dt>
+                <dd class="mt-1">
+                  <span
+                    v-if="account.role === 'Barangay Secretary'"
+                    :class="statusClass(account.status)"
+                    class="inline-flex cursor-default select-none items-center rounded-full px-2.5 py-1 text-xs font-semibold"
+                    title="The Barangay Secretary account must stay active"
+                  >
+                    {{ account.status }}
+                  </span>
+                  <template v-else>
+                    <label class="sr-only" :for="`mobile-status-${account.user_id}`">Account status for {{ account.username }}</label>
+                    <select
+                      :id="`mobile-status-${account.user_id}`"
+                      :value="account.status"
+                      :disabled="savingStatusId === account.user_id || account.status === 'Archived'"
+                      :title="account.status === 'Archived'
+                        ? 'Archived accounts are restored from the Archives page'
+                        : ''"
+                      :class="statusClass(account.status)"
+                      class="max-w-full rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-wait"
+                      @change="handleStatusChange(account, $event)"
+                    >
+                      <option>Active</option>
+                      <option>Inactive</option>
+                      <option v-if="account.status === 'Archived'" disabled>Archived</option>
+                    </select>
+                  </template>
+                </dd>
+              </div>
+            </dl>
+
+            <div v-if="expandedHouseholdUserId === account.user_id" class="mt-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+              <p v-if="loadingHouseholdUserId === account.user_id" class="text-sm text-slate-600" role="status">Loading household members…</p>
+              <div v-else-if="householdMemberErrors[account.user_id]" class="flex flex-wrap items-center gap-2 text-sm text-amber-900" role="status">
+                <span>{{ householdMemberErrors[account.user_id] }}</span>
+                <button type="button" class="rounded-md px-2 font-semibold underline underline-offset-2" @click="loadHouseholdMembers(account)">Try again</button>
+              </div>
+              <ul v-else-if="householdMembersByUser[account.user_id]?.length" class="grid gap-2 sm:grid-cols-2">
+                <li v-for="member in householdMembersByUser[account.user_id]" :key="member.member_id" class="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                  <span class="block text-sm font-semibold text-slate-800">{{ member.full_name }}</span>
+                  <span class="mt-0.5 block text-xs text-slate-600">{{ member.relationship || 'Household member' }}<span v-if="member.age !== null && member.age !== undefined"> · {{ member.age }} years old</span></span>
+                </li>
+              </ul>
+              <p v-else class="text-sm text-slate-600">No household members are recorded for this account.</p>
+            </div>
+          </li>
+        </ul>
+        <p v-else class="px-5 py-10 text-center text-sm text-slate-500">
+          <template v-if="hasFilters">No accounts match these filters.</template>
+          <template v-else-if="roleGroup === 'staff'">No barangay staff accounts found.</template>
+          <template v-else>No accounts found.</template>
+        </p>
+      </div>
+
+      <div class="sa-table-scroll hidden overflow-x-auto md:block" :class="isPageLoading ? 'opacity-60 transition-opacity' : ''">
         <table class="w-full min-w-[700px] text-left text-sm">
           <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
@@ -358,7 +469,7 @@
         </div>
       </div>
     </div>
-    <div v-if="credentialNotice" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" @click.self="closeCredentialNotice" @keydown.escape="closeCredentialNotice">
+    <div v-if="credentialNotice" class="sa-modal-overlay sa-modal-overlay--centered fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" @click.self="closeCredentialNotice" @keydown.escape="closeCredentialNotice">
       <section class="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="credentials-dialog-title">
         <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100" aria-hidden="true">✓</div>
         <h2 id="credentials-dialog-title" class="mt-4 text-lg font-bold text-slate-900">Account created</h2>
