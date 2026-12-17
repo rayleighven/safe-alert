@@ -12,4 +12,4 @@ export function submitSituationReport(data) {
   return api.post('/situation-reports/', data)
 }
 
-\n
+

@@ -82,4 +82,4 @@ class SituationReport(models.Model):
     def __str__(self):
         return f'{self.barangay.name} situation report ({self.submitted_at:%Y-%m-%d %H:%M})'
 
-\n
+

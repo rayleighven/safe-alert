@@ -7,4 +7,4 @@ router.register('situation-reports', SituationReportViewSet, basename='situation
 
 urlpatterns = router.urls
 
-\n
+

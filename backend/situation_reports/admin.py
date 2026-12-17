@@ -10,4 +10,4 @@ class SituationReportAdmin(admin.ModelAdmin):
     search_fields = ('barangay__name', 'disaster__name', 'situation_summary', 'urgent_needs')
     readonly_fields = ('report_id', 'submitted_at', 'submitted_by')
 
-\n
+

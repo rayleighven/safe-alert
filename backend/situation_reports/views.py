@@ -149,4 +149,4 @@ class SituationReportViewSet(
             'totals': totals,
         })
 
-\n
+

@@ -28,4 +28,4 @@ class SituationReportPermission(BasePermission):
             return request.user.role == UserRole.MDRRMO_OFFICER or obj.barangay_id == request.user.barangay_id
         return False
 
-\n
+

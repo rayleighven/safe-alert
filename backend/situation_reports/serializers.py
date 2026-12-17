@@ -68,4 +68,4 @@ class SituationReportSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Add at least one confirmed count, condition, urgent need, or situation summary.')
         return attrs
 
-\n
+
