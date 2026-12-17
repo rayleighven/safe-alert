@@ -49,6 +49,14 @@ export function updateDisaster(disasterId, data) {
   return api.patch(`/disasters/${disasterId}/`, data)
 }
 
+export function getDisasterImpact(disasterId) {
+  return api.get(`/disasters/${disasterId}/impact/`)
+}
+
+export function saveDisasterImpact(disasterId, data) {
+  return api.put(`/disasters/${disasterId}/impact/`, data)
+}
+
 export function listEvacuationRecords(params) {
   return params ? api.get('/evacuation-records/', { params }) : api.get('/evacuation-records/')
 }

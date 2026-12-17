@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     'announcements',
     'maps',
     'reports',
+    'situation_reports',
 ]
 
 MIDDLEWARE = [

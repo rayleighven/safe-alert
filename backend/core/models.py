@@ -1,4 +1,5 @@
 import uuid
+from django.conf import settings
 from django.db import models
 
 from core.choices import StaffRole, DisasterType, DisasterStatus
@@ -86,3 +87,39 @@ class Disaster(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.status})"
+
+
+class DisasterImpact(models.Model):
+    """Final aggregate impact record retained with a resolved disaster."""
+
+    impact_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    disaster = models.OneToOneField(
+        Disaster,
+        on_delete=models.PROTECT,
+        related_name='impact_record',
+    )
+    logged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='disaster_impacts_logged',
+    )
+    logged_at = models.DateTimeField(auto_now=True)
+    affected_households = models.PositiveIntegerField(null=True, blank=True)
+    people_affected = models.PositiveIntegerField(null=True, blank=True)
+    people_evacuated = models.PositiveIntegerField(null=True, blank=True)
+    injured = models.PositiveIntegerField(null=True, blank=True)
+    missing = models.PositiveIntegerField(null=True, blank=True)
+    deceased = models.PositiveIntegerField(null=True, blank=True)
+    houses_damaged = models.PositiveIntegerField(null=True, blank=True)
+    houses_destroyed = models.PositiveIntegerField(null=True, blank=True)
+    estimated_damage_cost = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    infrastructure_damage = models.TextField(blank=True)
+    agriculture_damage = models.TextField(blank=True)
+    other_damage = models.TextField(blank=True)
+
+    class Meta:
+        db_table = 'disaster_impacts'
+        ordering = ['-logged_at']
+
+    def __str__(self):
+        return f'{self.disaster.name} impact record'

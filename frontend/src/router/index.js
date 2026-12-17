@@ -73,6 +73,12 @@ const routes = [
     meta: { requiresAuth: true, roles: ROUTE_ROLES.centerView },
   },
   {
+    path: '/disasters',
+    name: 'disaster-management',
+    component: () => import('@/views/incidents/DisasterDashboardView.vue'),
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.disasterManage },
+  },
+  {
     path: '/evacuation-centers/new',
     name: 'evacuation-center-new',
     component: () => import('@/views/evacuation-centers/EvacuationCenterFormView.vue'),
@@ -161,6 +167,12 @@ const routes = [
     meta: { requiresAuth: true, roles: ROUTE_ROLES.reportView },
   },
   {
+    path: '/situation-reports',
+    name: 'situation-reports',
+    component: () => import('@/views/incidents/SituationReportsView.vue'),
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.situationReports },
+  },
+  {
     path: '/archives',
     name: 'archives',
     component: () => import('@/views/ArchiveDashboardView.vue'),
@@ -203,6 +215,8 @@ const pageMeta = {
   'hazard-map-noah': ['Project NOAH Hazard Map | SAFE-ALERT', 'Explore Project NOAH hazard information.'],
   'hazard-map-interactive': ['Interactive Hazard Map | SAFE-ALERT', 'Explore interactive hazard information.'],
   reports: ['Reports | SAFE-ALERT', 'View and download SAFE-ALERT reports.'],
+  'situation-reports': ['Situation Reports | SAFE-ALERT', 'Review and submit barangay situation reports for active disasters.'],
+  'disaster-management': ['Disaster Management | SAFE-ALERT', 'Declare disasters and maintain their impact records.'],
   archives: ['Archives | SAFE-ALERT', 'View and restore archived records.'],
   'household-import': ['Import Households | SAFE-ALERT', 'Import household records from the RBI workbook.'],
   'audit-logs': ['Audit Logs | SAFE-ALERT', 'Review SAFE-ALERT account and security activity.'],

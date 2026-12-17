@@ -9,8 +9,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from core.choices import AuditAction, EntryStatus, UserRole, UserStatus
-from core.models import Disaster
+from core.choices import AuditAction, DisasterStatus, EntryStatus, UserRole, UserStatus
+from core.models import Disaster, DisasterImpact
 from core.utils import write_audit_log
 from accounts.models import User
 from accounts.permissions import IsBarangaySecretary
@@ -22,7 +22,12 @@ from .permissions import (
     EvacuationCenterPermission,
     EvacuationRecordPermission,
 )
-from .serializers import DisasterSerializer, EvacuationCenterSerializer, EvacuationRecordSerializer
+from .serializers import (
+    DisasterImpactSerializer,
+    DisasterSerializer,
+    EvacuationCenterSerializer,
+    EvacuationRecordSerializer,
+)
 
 
 class EvacuationCenterViewSet(viewsets.ModelViewSet):
@@ -157,12 +162,52 @@ class DisasterViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Disaster.objects.select_related('barangay').order_by('-declared_at')
+        qs = Disaster.objects.select_related('barangay', 'impact_record').order_by('-declared_at')
         if user.role == UserRole.MDRRMO_OFFICER:
             return qs
         if not user.barangay_id:
             return qs.filter(barangay__isnull=True)
         return qs.filter(Q(barangay=user.barangay) | Q(barangay__isnull=True))
+
+    @action(detail=True, methods=['get', 'put'])
+    def impact(self, request, pk=None):
+        disaster = self.get_object()
+        if request.method == 'GET':
+            try:
+                impact = disaster.impact_record
+            except DisasterImpact.DoesNotExist:
+                return Response({'detail': 'No damage log has been recorded.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response(DisasterImpactSerializer(impact, context=self.get_serializer_context()).data)
+
+        if disaster.status != DisasterStatus.RESOLVED:
+            return Response(
+                {'detail': 'A damage log can be recorded after the disaster is resolved.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            impact = disaster.impact_record
+        except DisasterImpact.DoesNotExist:
+            impact = None
+
+        is_update = impact is not None
+        serializer = DisasterImpactSerializer(
+            impact,
+            data=request.data,
+            context=self.get_serializer_context(),
+        )
+        serializer.is_valid(raise_exception=True)
+        impact = serializer.save(disaster=disaster, logged_by=request.user)
+        write_audit_log(
+            user=request.user,
+            action=AuditAction.UPDATE if is_update else AuditAction.CREATE,
+            table_affected='disaster_impacts',
+            record_id=impact.impact_id,
+            request=request,
+        )
+        return Response(
+            DisasterImpactSerializer(impact, context=self.get_serializer_context()).data,
+            status=status.HTTP_200_OK,
+        )
 
     def perform_create(self, serializer):
         if self.request.user.role == UserRole.MDRRMO_OFFICER:

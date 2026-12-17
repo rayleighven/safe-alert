@@ -102,6 +102,14 @@
           <span>Household Records</span>
         </router-link>
 
+        <router-link v-if="canManageDisasters" to="/disasters" class="mobile-nav-link" active-class="mobile-nav-active" @click="closeMenu">
+          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v4m0 10v4M3 12h4m10 0h4M5.64 5.64l2.83 2.83m7.06 7.06 2.83 2.83m0-12.72-2.83 2.83m-7.06 7.06-2.83 2.83" />
+            <circle cx="12" cy="12" r="4" />
+          </svg>
+          <span>Disaster Management</span>
+        </router-link>
+
         <router-link to="/evacuation-centers" class="mobile-nav-link" active-class="mobile-nav-active" @click="closeMenu">
           <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="m3 10 9-6 9 6v10H3V10Zm6 10v-6h6v6" />
@@ -114,6 +122,13 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="m9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Zm0-15v15m6-12v15" />
           </svg>
           <span>Hazard Maps</span>
+        </router-link>
+
+        <router-link v-if="canViewSituationReports" to="/situation-reports" class="mobile-nav-link" active-class="mobile-nav-active" @click="closeMenu">
+          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 3.75h7l4 4V20a1.25 1.25 0 0 1-1.25 1.25h-9.5A1.25 1.25 0 0 1 6 20V5a1.25 1.25 0 0 1 1-1.25Zm6.5.5V8h3.75M9 12h6m-6 3h6m-6 3h4" />
+          </svg>
+          <span>Situation Reports</span>
         </router-link>
 
         <router-link to="/announcements" class="mobile-nav-link" active-class="mobile-nav-active" @click="closeMenu">
@@ -222,6 +237,8 @@ const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase()
 const canViewHouseholds = computed(() => permissions.value.canViewHouseholds)
 const canViewSmsBroadcasts = computed(() => permissions.value.canViewSms)
 const canViewReports = computed(() => permissions.value.canViewReports)
+const canViewSituationReports = computed(() => permissions.value.canViewSituationReports)
+const canManageDisasters = computed(() => permissions.value.canManageDisasters)
 const isSecretary = computed(() => permissions.value.isSecretary)
 
 useFocusTrap(drawerRef, () => isMenuOpen.value, { onEscape: closeMenu })

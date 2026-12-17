@@ -92,9 +92,11 @@ def get_audit_record_label(table_affected, record_id):
 
     from accounts.models import User
     from announcements.models import Announcement, SMSNotification
+    from core.models import Disaster, DisasterImpact
     from evacuation_centers.models import EvacuationCenter, EvacuationRecord
     from households.models import Household, HouseholdMember, VulnerabilityIndicator
     from maps.models import HazardMap
+    from situation_reports.models import SituationReport
 
     model_fields = {
         'users': (User, ('username',)),
@@ -102,10 +104,13 @@ def get_audit_record_label(table_affected, record_id):
         'household_members': (HouseholdMember, ('full_name',)),
         'evacuation_centers': (EvacuationCenter, ('name',)),
         'evacuation_records': (EvacuationRecord, ('household__household_number', 'center__name')),
+        'disasters': (Disaster, ('name',)),
+        'disaster_impacts': (DisasterImpact, ('disaster__name',)),
         'hazard_maps': (HazardMap, ('map_title',)),
         'announcements': (Announcement, ('title',)),
         'sms_notifications': (SMSNotification, ('subject',)),
         'vulnerability_indicators': (VulnerabilityIndicator, ('household__household_number',)),
+        'situation_reports': (SituationReport, ('barangay__name', 'disaster__name')),
     }
     definition = model_fields.get(table_affected)
     if not definition:

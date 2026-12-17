@@ -5,7 +5,7 @@ from core.serializers import StrictModelSerializer
 
 from accounts.models import User
 from core.choices import DisasterStatus, EntryStatus, UserRole, UserStatus
-from core.models import Disaster
+from core.models import Disaster, DisasterImpact
 
 from .models import EvacuationCenter, EvacuationRecord
 
@@ -107,11 +107,23 @@ class EvacuationCenterSerializer(StrictModelSerializer):
 
 
 class DisasterSerializer(StrictModelSerializer):
+    has_impact_log = serializers.SerializerMethodField()
+
     class Meta:
         model = Disaster
-        fields = ['disaster_id', 'barangay', 'type', 'name', 'status', 'declared_at', 'resolved_at']
-        read_only_fields = ['disaster_id', 'declared_at']
+        fields = [
+            'disaster_id', 'barangay', 'type', 'name', 'status', 'declared_at',
+            'resolved_at', 'has_impact_log',
+        ]
+        read_only_fields = ['disaster_id', 'declared_at', 'has_impact_log']
         extra_kwargs = {'barangay': {'required': False, 'allow_null': True}}
+
+    def get_has_impact_log(self, obj):
+        try:
+            obj.impact_record
+            return True
+        except DisasterImpact.DoesNotExist:
+            return False
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -140,6 +152,44 @@ class DisasterSerializer(StrictModelSerializer):
             attrs.setdefault('resolved_at', getattr(self.instance, 'resolved_at', None) or timezone.now())
         elif 'status' in attrs and new_status == DisasterStatus.ONGOING:
             attrs['resolved_at'] = None
+        return attrs
+
+
+class DisasterImpactSerializer(StrictModelSerializer):
+    logged_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DisasterImpact
+        fields = [
+            'impact_id', 'disaster', 'logged_by_name', 'logged_at',
+            'affected_households', 'people_affected', 'people_evacuated',
+            'injured', 'missing', 'deceased', 'houses_damaged',
+            'houses_destroyed', 'estimated_damage_cost',
+            'infrastructure_damage', 'agriculture_damage', 'other_damage',
+        ]
+        read_only_fields = ['impact_id', 'disaster', 'logged_by_name', 'logged_at']
+
+    def get_logged_by_name(self, obj):
+        return obj.logged_by.get_full_name() or obj.logged_by.username
+
+    def validate_estimated_damage_cost(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError('Estimated damage cost cannot be negative.')
+        return value
+
+    def validate(self, attrs):
+        count_fields = (
+            'affected_households', 'people_affected', 'people_evacuated',
+            'injured', 'missing', 'deceased', 'houses_damaged', 'houses_destroyed',
+        )
+        has_count = any(attrs.get(field) is not None for field in count_fields)
+        has_cost = attrs.get('estimated_damage_cost') is not None
+        has_notes = any(
+            (attrs.get(field, getattr(self.instance, field, '') if self.instance else '') or '').strip()
+            for field in ('infrastructure_damage', 'agriculture_damage', 'other_damage')
+        )
+        if not (has_count or has_cost or has_notes):
+            raise serializers.ValidationError('Enter at least one confirmed count, estimated cost, or damage note.')
         return attrs
 
 

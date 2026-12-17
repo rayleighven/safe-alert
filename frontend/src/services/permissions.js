@@ -27,6 +27,9 @@ const CENTER_VIEW_ROLES = ALL_ROLES
 const MAP_VIEW_ROLES = ALL_ROLES
 const ANNOUNCEMENT_VIEW_ROLES = ALL_ROLES
 const REPORT_VIEW_ROLES = ALL_ROLES
+const SITUATION_REPORT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD, ROLES.MDRRMO]
+const SITUATION_REPORT_SUBMIT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD]
+const DISASTER_MANAGEMENT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.MDRRMO]
 const SMS_VIEW_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD, ROLES.MDRRMO]
 const SMS_SEND_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD]
 const CONTENT_MANAGEMENT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.MDRRMO]
@@ -48,6 +51,7 @@ export function getPermissions(userOrRole) {
   return Object.freeze({
     role,
     isSecretary,
+    isMDRRMO: role === ROLES.MDRRMO,
     isResident: role === ROLES.RESIDENT,
     canViewHouseholds: includesRole(HOUSEHOLD_VIEW_ROLES, role),
     canViewStaffHouseholds: includesRole(STAFF_HOUSEHOLD_VIEW_ROLES, role),
@@ -65,6 +69,9 @@ export function getPermissions(userOrRole) {
     canViewSms: includesRole(SMS_VIEW_ROLES, role),
     canSendSms: includesRole(SMS_SEND_ROLES, role),
     canViewReports: includesRole(REPORT_VIEW_ROLES, role),
+    canViewSituationReports: includesRole(SITUATION_REPORT_ROLES, role),
+    canSubmitSituationReports: includesRole(SITUATION_REPORT_SUBMIT_ROLES, role),
+    canManageDisasters: includesRole(DISASTER_MANAGEMENT_ROLES, role),
     canViewArchives: isSecretary,
     canManageAccounts: isSecretary,
     canViewAuditLogs: isSecretary,
@@ -85,4 +92,6 @@ export const ROUTE_ROLES = Object.freeze({
   mapView: MAP_VIEW_ROLES,
   mapManage: BARANGAY_CONTENT_MANAGEMENT_ROLES,
   reportView: REPORT_VIEW_ROLES,
+  situationReports: SITUATION_REPORT_ROLES,
+  disasterManage: DISASTER_MANAGEMENT_ROLES,
 })
