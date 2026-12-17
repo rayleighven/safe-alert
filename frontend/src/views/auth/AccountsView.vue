@@ -1,221 +1,136 @@
 <template>
   <div class="min-w-0 space-y-6 pb-6">
-    <AppPageHeader title="Barangay accounts" :description="`Authorized staff and resident accounts registered under ${barangayName}.`" :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Accounts' }]">
+    <AppPageHeader
+      title="Barangay accounts"
+      :description="`Authorized staff and resident accounts registered under ${barangayName}.`"
+      :breadcrumb="[{ label: 'SAFE-ALERT', to: { name: 'dashboard' } }, { label: 'Accounts' }]"
+    >
       <template #actions>
-      <div class="flex w-full flex-col gap-3 md:w-auto md:flex-row md:flex-wrap lg:flex-nowrap">
-        <label class="relative block w-full min-w-0 md:w-72 md:flex-1">
-          <span class="sr-only">Search accounts</span>
-          <AppInput v-model="search" type="search" placeholder="Search name, username, or purok..." aria-label="Search accounts" />
-        </label>
-        <div class="grid grid-cols-2 gap-3 md:contents">
-        <label class="block min-w-0 md:min-w-36 md:w-40">
-          <span class="sr-only">Filter accounts by purok</span>
-          <AppSelect v-model="purokFilter" aria-label="Filter accounts by purok">
-            <option value="">All puroks</option>
-            <option v-for="purok in availablePuroks" :key="purok" :value="purok">{{ purok }}</option>
-          </AppSelect>
-        </label>
-        <label class="block min-w-0 md:min-w-32 md:w-36">
-          <span class="sr-only">Filter accounts by status</span>
-          <AppSelect v-model="statusFilter" aria-label="Filter accounts by status">
-            <option value="">All statuses</option>
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-            <option value="Archived">Archived</option>
-          </AppSelect>
-        </label>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <AppButton type="button" variant="secondary" @click="openResidentForm">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 9.374 21c-2.331 0-4.512-.645-6.374-1.766Z" />
+            </svg>
+            <span>Add resident account</span>
+          </AppButton>
+          <AppButton type="button" @click="openCreateForm">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            <span>Add account</span>
+          </AppButton>
         </div>
-        <div class="grid grid-cols-1 gap-2 md:contents">
-        <AppButton type="button" variant="secondary" class="w-full md:w-auto" @click="toggleResidentForm">
-          {{ showResidentCreateForm ? 'Close resident form' : 'Add resident account' }}
-        </AppButton>
-        <AppButton type="button" class="w-full md:w-auto" @click="showCreateForm = !showCreateForm">
-          {{ showCreateForm ? 'Close form' : 'Add account' }}
-        </AppButton>
-        </div>
-      </div>
       </template>
     </AppPageHeader>
 
-    <AppCard as="form" v-if="showCreateForm" class="mb-6 p-5 sm:p-6" @submit.prevent="handleCreateAccount">
-      <div class="mb-5 flex items-start justify-between gap-4">
-        <div>
-          <h2 class="text-lg font-bold text-ink">Add barangay account</h2>
-          <p class="mt-1 text-sm text-ink-muted">The account will automatically be assigned to {{ barangayName }}.</p>
-        </div>
+    <!-- Account-type tabs + Filter toolbar -->
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Account type">
+        <button
+          v-for="tab in ROLE_TABS"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-selected="roleGroup === tab.id"
+          :class="roleGroup === tab.id
+            ? 'border-navy bg-navy-soft text-navy ring-1 ring-navy-line'
+            : 'border-line bg-surface text-ink-secondary hover:border-line-strong hover:bg-sunken'"
+          class="inline-flex min-h-11 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
+          @click="roleGroup = tab.id"
+        >
+          <span>{{ tab.label }}</span>
+          <span
+            :class="roleGroup === tab.id ? 'bg-surface text-navy' : 'bg-sunken text-ink-secondary'"
+            class="rounded-full px-2 py-0.5 text-xs font-bold tabular-nums"
+          >
+            {{ roleCounts[tab.countKey] ?? 0 }}
+          </span>
+        </button>
       </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 block text-sm font-medium text-ink-secondary">Username <span class="font-normal text-ink-faint">(suggested, editable)</span></label>
-          <input v-model.trim="newAccount.username" autocomplete="off" placeholder="e.g. rdelacruz" class="form-input" @input="usernameManuallyEdited = true" />
-          <p class="mt-1 text-xs text-ink-muted">Suggested from the name. Leave it blank to let the system generate one.</p>
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-ink-secondary">First name</label>
-          <input v-model.trim="newAccount.first_name" class="form-input" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-ink-secondary">Last name</label>
-          <input v-model.trim="newAccount.last_name" class="form-input" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-ink-secondary">Email <span class="font-normal text-ink-faint">(required)</span></label>
-          <input v-model.trim="newAccount.email" type="email" required class="form-input" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-ink-secondary">Contact number <span class="text-danger">*</span></label>
-          <input
-            v-model.trim="newAccount.contact_number"
-            type="tel"
-            inputmode="tel"
-            required
-            placeholder="e.g. 09171234567"
-            class="form-input"
-            @input="newAccount.contact_number = sanitizeContactNumber(newAccount.contact_number)"
-          />
-          <p class="mt-1 text-xs text-ink-muted">Required — digits only (spaces, +, - and parentheses are allowed). Evacuation centers use this number when this account is the center's contact person.</p>
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium text-ink-secondary">Role</label>
-          <select v-model="newAccount.role" required class="form-input">
-            <option v-for="role in staffRoles" :key="role" :value="role">{{ role }}</option>
-          </select>
-        </div>
-        <div>
-          <label for="staff-purok" class="mb-1 block text-sm font-medium text-ink-secondary">Assigned purok <span class="text-danger">*</span></label>
-          <select id="staff-purok" v-model="purokChoice" required class="form-input">
-            <option disabled value="">Select a purok</option>
-            <option v-for="purok in purokOptions" :key="purok" :value="purok">{{ purok }}</option>
-            <option :value="NEW_PUROK">＋ Add a new purok…</option>
-          </select>
-          <div v-if="purokChoice === NEW_PUROK" class="mt-2">
-            <label for="staff-new-purok" class="sr-only">New purok</label>
-            <input id="staff-new-purok" v-model="newPurok" required placeholder="e.g. Purok 12" class="form-input" />
-            <p class="mt-1 text-xs text-ink-muted">It becomes available for households and other accounts.</p>
-          </div>
-        </div>
-        <p class="sm:col-span-2 rounded-lg bg-sunken px-3 py-2 text-xs text-ink-muted">
-          New accounts are active when created. You can set an account to inactive later from the list below.
-        </p>
-        <fieldset class="sm:col-span-2">
-          <legend class="mb-2 text-sm font-medium text-ink-secondary">Deliver generated credentials</legend>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="credential-option" :class="newAccount.credential_delivery === 'email' ? 'credential-option-selected' : ''">
-              <input v-model="newAccount.credential_delivery" type="radio" value="email" class="mt-0.5" />
-              <span><strong>Email credentials</strong><small>Send the username and generated password to the account email.</small></span>
-            </label>
-            <label class="credential-option" :class="newAccount.credential_delivery === 'screen' ? 'credential-option-selected' : ''">
-              <input v-model="newAccount.credential_delivery" type="radio" value="screen" class="mt-0.5" />
-              <span><strong>Show once on screen</strong><small>Display the generated password once after account creation.</small></span>
-            </label>
-          </div>
-        </fieldset>
-      </div>
-      <AppAlert v-if="createError" class="mt-4" tone="danger">{{ createError }}</AppAlert>
-      <div class="mt-5 flex gap-3">
-        <AppButton type="submit" :loading="isCreating" :disabled="isCreating" size="sm">
-          {{ isCreating ? 'Creating...' : 'Create account' }}
-        </AppButton>
-        <AppButton type="button" variant="secondary" size="sm" @click="showCreateForm = false">Cancel</AppButton>
-      </div>
-    </AppCard>
 
-    <AppCard as="form" v-if="showResidentCreateForm" class="mb-6 p-5 sm:p-6" @submit.prevent="handleCreateResidentAccount">
-      <div class="mb-5">
-        <h2 class="text-lg font-bold text-ink">Create resident account</h2>
-        <p class="mt-1 text-sm text-ink-muted">Link the account to a household in {{ barangayName }}.</p>
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div class="sm:col-span-2">
-          <label for="resident-household" class="mb-1 block text-sm font-medium text-ink-secondary">Household</label>
+      <div class="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3 sm:flex-row sm:flex-wrap sm:items-center sm:p-4">
+        <div class="relative w-full min-w-0 sm:min-w-[15rem] sm:flex-1">
+          <label for="accounts-search" class="sr-only">Search accounts</label>
+          <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-ink-faint" aria-hidden="true">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+            </svg>
+          </span>
           <input
-            v-model="residentSearch"
+            id="accounts-search"
+            v-model="search"
             type="search"
-            placeholder="Search household #, head of family, or purok..."
-            class="mb-2 form-input"
+            placeholder="Search name, username, or purok…"
+            aria-label="Search accounts"
+            class="h-11 w-full rounded-md border border-line-strong bg-surface pl-10 pr-3.5 text-sm font-medium text-ink placeholder:text-ink-faint transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)]"
           />
-          <select id="resident-household" v-model="newResident.household_id" required class="form-input">
-            <option value="" disabled>Select a household</option>
-            <option v-for="household in filteredResidentCandidates" :key="household.household_id" :value="household.household_id">
-              {{ household.household_number }} — {{ household.head_of_family }} ({{ household.purok }})
-            </option>
-          </select>
-          <p v-if="isLoadingCandidates" class="mt-1 text-xs text-ink-muted">Loading households…</p>
-          <p v-else-if="residentCandidates.length === 0" class="mt-1 text-xs text-ink-muted">
-            Every household already has a resident account. Register a new household first.
-          </p>
-          <p v-else-if="selectedHousehold" class="mt-1 text-xs text-ink-muted">
-            Credentials go to the head of the family's email:
-            <span v-if="selectedHousehold.head_email" class="font-medium text-ink-secondary">{{ selectedHousehold.head_email }}</span>
-            <span v-else class="font-medium text-ochre-strong">
-              none recorded on this household — add it on the household page first.
-            </span>
-          </p>
         </div>
-        <div>
-          <span class="mb-1 block text-sm font-medium text-ink-secondary">Username</span>
-          <p class="rounded-lg border border-line bg-sunken px-3 py-2 font-mono text-sm text-ink-secondary">
-            {{ residentUsername || 'Select a household' }}
-          </p>
-          <p class="mt-1 text-xs text-ink-muted">Generated from the household number — no typing, no collisions, and easy to look up later.</p>
-        </div>
-        <div class="sm:col-span-2">
-          <span class="mb-1 block text-sm font-medium text-ink-secondary">Head of family</span>
-          <p class="rounded-lg border border-line bg-sunken px-3 py-2 text-sm font-medium text-ink-secondary">
-            {{ selectedHousehold?.head_of_family || 'Select a household' }}
-          </p>
-          <p class="mt-1 text-xs text-ink-muted">
-            The resident account is always created for the head of the family. The name and email come from the
-            household record — they cannot be typed here.
-          </p>
-        </div>
-        <fieldset class="sm:col-span-2">
-          <legend class="mb-2 text-sm font-medium text-ink-secondary">Deliver generated credentials</legend>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="credential-option" :class="newResident.credential_delivery === 'email' ? 'credential-option-selected' : ''">
-              <input v-model="newResident.credential_delivery" type="radio" value="email" class="mt-0.5" />
-              <span><strong>Email credentials</strong><small>Send credentials to the resident’s email address.</small></span>
-            </label>
-            <label class="credential-option" :class="newResident.credential_delivery === 'screen' ? 'credential-option-selected' : ''">
-              <input v-model="newResident.credential_delivery" type="radio" value="screen" class="mt-0.5" />
-              <span><strong>Show once on screen</strong><small>Display the generated password once after creation.</small></span>
-            </label>
-          </div>
-        </fieldset>
-      </div>
-      <AppAlert v-if="residentCreateError" class="mt-4" tone="danger">{{ residentCreateError }}</AppAlert>
-      <div class="mt-5 flex gap-3">
-        <AppButton type="submit" :loading="isCreatingResident" :disabled="isCreatingResident || residentCandidates.length === 0" size="sm">
-          {{ isCreatingResident ? 'Creating...' : 'Create resident account' }}
-        </AppButton>
-        <AppButton type="button" variant="secondary" size="sm" @click="showResidentCreateForm = false">Cancel</AppButton>
-      </div>
-    </AppCard>
 
-    <!-- Account-type tabs. Most of a barangay's accounts are Residents, so the
-         staff roster loads first and residents are paged separately. -->
-    <div v-if="!isLoading" class="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Account type">
-      <button
-        v-for="tab in ROLE_TABS"
-        :key="tab.id"
-        type="button"
-        role="tab"
-        :aria-selected="roleGroup === tab.id"
-        :class="roleGroup === tab.id
-          ? 'border-navy bg-navy-soft text-navy ring-1 ring-navy-line'
-          : 'border-line bg-surface text-ink-secondary hover:bg-sunken'"
-        class="inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors"
-        @click="roleGroup = tab.id"
-      >
-        {{ tab.label }}
-        <span class="rounded-full bg-sunken px-2 py-0.5 text-xs font-bold tabular-nums text-ink-secondary">
-          {{ roleCounts[tab.countKey] ?? 0 }}
-        </span>
-      </button>
+        <div class="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:items-center">
+          <div class="min-w-0 sm:w-44">
+            <label for="accounts-purok-filter" class="sr-only">Filter accounts by purok</label>
+            <AppSelect
+              field-id="accounts-purok-filter"
+              v-model="purokFilter"
+              aria-label="Filter accounts by purok"
+              class="!h-11 text-sm font-medium"
+            >
+              <option value="">All puroks</option>
+              <option v-for="purok in availablePuroks" :key="purok" :value="purok">{{ purok }}</option>
+            </AppSelect>
+          </div>
+          <div class="min-w-0 sm:w-40">
+            <label for="accounts-status-filter" class="sr-only">Filter accounts by status</label>
+            <AppSelect
+              field-id="accounts-status-filter"
+              v-model="statusFilter"
+              aria-label="Filter accounts by status"
+              class="!h-11 text-sm font-medium"
+            >
+              <option value="">All statuses</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+              <option value="Archived">Archived</option>
+            </AppSelect>
+          </div>
+        </div>
+
+        <AppButton
+          v-if="hasFilters"
+          type="button"
+          variant="ghost"
+          size="sm"
+          class="w-full sm:w-auto"
+          @click="resetFilters"
+        >
+          Reset
+        </AppButton>
+      </div>
     </div>
 
-    <div v-if="isLoading" class="space-y-3" role="status" aria-label="Loading accounts"><AppSkeleton v-for="index in 3" :key="index" height="4rem" /></div>
-    <AppAlert v-else-if="errorMessage" tone="danger">{{ errorMessage }}</AppAlert>
+    <div v-if="isLoading" class="overflow-hidden rounded-lg border border-line bg-surface" role="status" aria-label="Loading accounts">
+      <div class="flex gap-6 border-b border-line bg-sunken px-5 py-3">
+        <AppSkeleton v-for="index in 4" :key="index" height="0.75rem" width="6rem" />
+      </div>
+      <div v-for="row in 5" :key="row" class="flex items-center justify-between gap-6 border-b border-line px-5 py-4 last:border-0">
+        <div class="flex items-center gap-3">
+          <AppSkeleton height="2.25rem" width="2.25rem" rounded="full" />
+          <div class="space-y-1.5">
+            <AppSkeleton height="0.875rem" width="9rem" />
+            <AppSkeleton height="0.75rem" width="12rem" />
+          </div>
+        </div>
+        <AppSkeleton class="hidden sm:block" height="0.875rem" width="8rem" />
+        <AppSkeleton class="hidden md:block" height="0.875rem" width="5rem" />
+        <AppSkeleton height="1.5rem" width="4.5rem" rounded="full" />
+      </div>
+    </div>
+    <AppAlert v-else-if="errorMessage" tone="danger">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>{{ errorMessage }}</span>
+        <AppButton type="button" variant="secondary" size="sm" @click="refreshAccounts">Try again</AppButton>
+      </div>
+    </AppAlert>
     <AppCard v-else as="div" padding="none" class="overflow-hidden">
       <!-- Phones: one scannable card per account, with the role, purok, and
            status controls kept in view instead of off to the right of a table. -->
@@ -240,11 +155,17 @@
                   <span class="mt-0.5 text-xs font-medium text-navy">{{ expandedHouseholdUserId === account.user_id ? 'Hide household members' : 'View household members' }}</span>
                 </button>
                 <p v-else class="break-words font-semibold text-ink">{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</p>
-                <p class="mt-0.5 break-all text-xs text-ink-muted">@{{ account.username }}<a v-if="account.email" :href="`mailto:${account.email}`" class="hover:text-navy">{{ account.email }}</a></p>
+                <p class="mt-0.5 break-all text-xs text-ink-muted">
+                  <span>@{{ account.username }}</span>
+                  <template v-if="account.email">
+                    <span aria-hidden="true"> &middot; </span>
+                    <a :href="`mailto:${account.email}`" class="hover:text-navy hover:underline">{{ account.email }}</a>
+                  </template>
+                </p>
               </div>
             </div>
 
-            <dl class="mt-3 grid grid-cols-2 gap-3">
+            <dl class="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3">
               <div class="min-w-0">
                 <dt class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Role</dt>
                 <dd class="mt-1 break-words text-sm text-ink-secondary">{{ account.role }}</dd>
@@ -258,7 +179,7 @@
                       :id="`mobile-purok-${account.user_id}`"
                       :value="account.assigned_purok || ''"
                       :disabled="savingPurokId === account.user_id || account.status === 'Archived'"
-                      class="w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-xs font-semibold text-ink-secondary focus:outline-none focus:ring-2 focus:ring-navy-soft disabled:cursor-wait disabled:bg-sunken"
+                      class="min-h-10 w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink-secondary focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)] disabled:cursor-not-allowed disabled:bg-sunken"
                       @change="handlePurokChange(account, $event)"
                     >
                       <option value="" disabled>Select purok</option>
@@ -274,6 +195,7 @@
                   <AppBadge
                     v-if="account.role === 'Barangay Secretary'"
                     :tone="statusTone(account.status)"
+                    dot
                     title="The Barangay Secretary account must stay active"
                   >
                     {{ account.status }}
@@ -288,7 +210,7 @@
                         ? 'Archived accounts are restored from the Archives page'
                         : ''"
                       :class="statusClass(account.status)"
-                      class="max-w-full rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-navy-soft disabled:cursor-wait"
+                      class="min-h-10 max-w-full cursor-pointer rounded-full border-0 px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)] disabled:cursor-not-allowed"
                       @change="handleStatusChange(account, $event)"
                     >
                       <option>Active</option>
@@ -316,37 +238,48 @@
             </div>
           </li>
         </ul>
-        <p v-else class="px-5 py-10 text-center text-sm text-ink-muted">
-          <template v-if="hasFilters">No accounts match these filters.</template>
-          <template v-else-if="roleGroup === 'staff'">No barangay staff accounts found.</template>
-          <template v-else>No accounts found.</template>
-        </p>
+        <div v-else class="p-4">
+          <AppEmptyState
+            :title="hasFilters ? 'No matching accounts' : roleGroup === 'staff' ? 'No barangay staff accounts yet' : 'No accounts found'"
+            :description="hasFilters ? 'Try clearing or adjusting your search or filter selections.' : 'Create a barangay staff or resident account to get started.'"
+          >
+            <template #icon>
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" />
+              </svg>
+            </template>
+            <template #action>
+              <AppButton v-if="hasFilters" type="button" variant="secondary" size="sm" @click="resetFilters">Reset filters</AppButton>
+              <AppButton v-else type="button" size="sm" @click="openCreateForm">Add account</AppButton>
+            </template>
+          </AppEmptyState>
+        </div>
       </div>
 
       <div class="sa-table-scroll hidden overflow-x-auto md:block" :class="isPageLoading ? 'opacity-60 transition-opacity' : ''">
         <table class="w-full min-w-[700px] text-left text-sm">
-          <thead class="bg-sunken text-xs font-semibold uppercase tracking-wide text-ink-muted">
+          <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
             <tr>
-              <th class="px-5 py-3">Account</th>
-              <th class="px-5 py-3">Role</th>
-              <th class="px-5 py-3">Assigned purok</th>
-              <th class="px-5 py-3">Status</th>
+              <th scope="col" class="px-5 py-3.5">Account</th>
+              <th scope="col" class="px-5 py-3.5">Role</th>
+              <th scope="col" class="px-5 py-3.5">Assigned purok</th>
+              <th scope="col" class="px-5 py-3.5">Status</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-line">
             <template v-for="account in filteredAccounts" :key="account.user_id">
-            <tr class="hover:bg-sunken">
+            <tr class="transition-colors hover:bg-sunken/70">
               <td class="px-5 py-4">
                 <div class="flex items-center gap-3">
-                  <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-navy-soft text-xs font-bold text-navy">
+                  <div class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-navy-soft text-xs font-bold text-navy">
                     <MediaImage v-if="account.avatar" :src="account.avatar" alt="" class="h-full w-full object-cover"><template #fallback>{{ initials(account) }}</template></MediaImage>
                     <span v-else>{{ initials(account) }}</span>
                   </div>
-                  <div>
+                  <div class="min-w-0">
                     <button
                       v-if="account.role === 'Resident' && account.resident_household_id"
                       type="button"
-                      class="inline-flex min-h-11 flex-col items-start justify-center rounded-sm text-left font-semibold text-ink hover:text-navy focus-visible:outline-2 focus-visible:outline-navy"
+                      class="inline-flex min-h-10 flex-col items-start justify-center rounded-sm text-left font-semibold text-ink hover:text-navy focus-visible:outline-2 focus-visible:outline-navy"
                       :aria-expanded="expandedHouseholdUserId === account.user_id"
                       :aria-label="`${expandedHouseholdUserId === account.user_id ? 'Hide' : 'View'} household members for ${account.username}`"
                       @click="toggleHouseholdMembers(account)"
@@ -355,7 +288,13 @@
                       <span class="mt-0.5 block text-xs font-medium text-navy">{{ expandedHouseholdUserId === account.user_id ? 'Hide household members' : 'View household members' }}</span>
                     </button>
                     <p v-else class="font-semibold text-ink">{{ account.first_name || account.last_name ? `${account.first_name} ${account.last_name}`.trim() : account.username }}</p>
-                    <p class="text-xs text-ink-muted">@{{ account.username }}<a v-if="account.email" :href="`mailto:${account.email}`" class="hover:text-navy">{{ account.email }}</a></p>
+                    <p class="mt-0.5 text-xs text-ink-muted">
+                      <span>@{{ account.username }}</span>
+                      <template v-if="account.email">
+                        <span aria-hidden="true"> &middot; </span>
+                        <a :href="`mailto:${account.email}`" class="hover:text-navy hover:underline">{{ account.email }}</a>
+                      </template>
+                    </p>
                   </div>
                 </div>
               </td>
@@ -367,7 +306,7 @@
                     :id="`purok-${account.user_id}`"
                     :value="account.assigned_purok || ''"
                     :disabled="savingPurokId === account.user_id || account.status === 'Archived'"
-                    class="rounded-md border border-line-strong bg-surface px-2 py-1 text-xs font-semibold text-ink-secondary focus:outline-none focus:ring-2 focus:ring-navy-soft disabled:cursor-wait disabled:bg-sunken"
+                    class="min-h-9 rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-semibold text-ink-secondary transition-colors focus:border-navy focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)] disabled:cursor-not-allowed disabled:bg-sunken"
                     @change="handlePurokChange(account, $event)"
                   >
                     <option value="" disabled>Select purok</option>
@@ -380,6 +319,7 @@
                 <template v-if="account.role === 'Barangay Secretary'">
                   <AppBadge
                     :tone="statusTone(account.status)"
+                    dot
                     title="The Barangay Secretary account must stay active"
                   >
                     {{ account.status }}
@@ -395,7 +335,7 @@
                       ? 'Archived accounts are restored from the Archives page'
                       : ''"
                     :class="statusClass(account.status)"
-                    class="rounded-full border-0 px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-navy-soft disabled:cursor-wait"
+                    class="min-h-9 cursor-pointer rounded-full border-0 px-3 py-1 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--sa-navy-line)] disabled:cursor-not-allowed"
                     @change="handleStatusChange(account, $event)"
                   >
                     <option>Active</option>
@@ -423,10 +363,21 @@
             </tr>
             </template>
             <tr v-if="filteredAccounts.length === 0">
-              <td colspan="4" class="px-5 py-10 text-center text-ink-muted">
-                <template v-if="hasFilters">No accounts match these filters.</template>
-                <template v-else-if="roleGroup === 'staff'">No barangay staff accounts found.</template>
-                <template v-else>No accounts found.</template>
+              <td colspan="4" class="p-6">
+                <AppEmptyState
+                  :title="hasFilters ? 'No matching accounts' : roleGroup === 'staff' ? 'No barangay staff accounts yet' : 'No accounts found'"
+                  :description="hasFilters ? 'Try clearing or adjusting your search or filter selections.' : 'Create a barangay staff or resident account to get started.'"
+                >
+                  <template #icon>
+                    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" />
+                    </svg>
+                  </template>
+                  <template #action>
+                    <AppButton v-if="hasFilters" type="button" variant="secondary" size="sm" @click="resetFilters">Reset filters</AppButton>
+                    <AppButton v-else type="button" size="sm" @click="openCreateForm">Add account</AppButton>
+                  </template>
+                </AppEmptyState>
               </td>
             </tr>
           </tbody>
@@ -437,7 +388,7 @@
           <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-navy border-t-transparent" aria-hidden="true" />
           Loading page {{ page }}...
         </span>
-        <span v-else>Showing {{ pageStart }}&ndash;{{ pageEnd }} of {{ totalCount }} account(s)</span>
+        <span v-else class="tabular-nums">Showing {{ pageStart }}&ndash;{{ pageEnd }} of {{ totalCount }} account(s)</span>
 
         <div v-if="totalPages > 1" class="flex items-center gap-2">
           <AppButton
@@ -462,6 +413,174 @@
         </div>
       </div>
     </AppCard>
+
+    <!-- Create Staff Account Modal -->
+    <AppModal
+      v-if="showCreateForm"
+      title="Add barangay account"
+      :description="`The account will automatically be assigned to ${barangayName}.`"
+      size="lg"
+      @close="showCreateForm = false"
+    >
+      <form class="space-y-5" @submit.prevent="handleCreateAccount">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <AppInput
+            v-model="newAccount.first_name"
+            label="First name"
+            autocomplete="given-name"
+          />
+          <AppInput
+            v-model="newAccount.last_name"
+            label="Last name"
+            autocomplete="family-name"
+          />
+          <AppInput
+            v-model="newAccount.username"
+            label="Username (suggested, editable)"
+            placeholder="e.g. rdelacruz"
+            hint="Suggested from the name. Leave it blank to let the system generate one."
+            @input="usernameManuallyEdited = true"
+          />
+          <AppInput
+            v-model="newAccount.email"
+            label="Email"
+            type="email"
+            required
+            autocomplete="email"
+          />
+          <AppInput
+            :model-value="newAccount.contact_number"
+            label="Contact number"
+            type="tel"
+            inputmode="tel"
+            required
+            placeholder="e.g. 09171234567"
+            hint="Digits only (spaces, +, - and parentheses are allowed). Used when this account is a center's contact person."
+            @update:model-value="newAccount.contact_number = sanitizeContactNumber($event)"
+          />
+          <AppSelect v-model="newAccount.role" label="Role" required>
+            <option v-for="role in staffRoles" :key="role" :value="role">{{ role }}</option>
+          </AppSelect>
+          <div class="sm:col-span-2">
+            <AppSelect field-id="staff-purok" v-model="purokChoice" label="Assigned purok" required>
+              <option disabled value="">Select a purok</option>
+              <option v-for="purok in purokOptions" :key="purok" :value="purok">{{ purok }}</option>
+              <option :value="NEW_PUROK">+ Add a new purok…</option>
+            </AppSelect>
+            <div v-if="purokChoice === NEW_PUROK" class="mt-3">
+              <AppInput
+                field-id="staff-new-purok"
+                v-model="newPurok"
+                label="New purok"
+                required
+                placeholder="e.g. Purok 12"
+                hint="It becomes available for households and other accounts."
+              />
+            </div>
+          </div>
+          <p class="sm:col-span-2 rounded-lg border border-line bg-sunken px-3.5 py-2.5 text-xs text-ink-muted">
+            New accounts are active when created. You can set an account to inactive later from the accounts list.
+          </p>
+          <fieldset class="sm:col-span-2">
+            <legend class="mb-2 text-sm font-semibold text-ink-secondary">Deliver generated credentials</legend>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="credential-option" :class="newAccount.credential_delivery === 'email' ? 'credential-option-selected' : ''">
+                <input v-model="newAccount.credential_delivery" type="radio" value="email" class="mt-0.5" />
+                <span><strong>Email credentials</strong><small>Send the username and generated password to the account email.</small></span>
+              </label>
+              <label class="credential-option" :class="newAccount.credential_delivery === 'screen' ? 'credential-option-selected' : ''">
+                <input v-model="newAccount.credential_delivery" type="radio" value="screen" class="mt-0.5" />
+                <span><strong>Show once on screen</strong><small>Display the generated password once after account creation.</small></span>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+        <AppAlert v-if="createError" tone="danger">{{ createError }}</AppAlert>
+        <div class="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
+          <AppButton type="button" variant="secondary" size="sm" @click="showCreateForm = false">Cancel</AppButton>
+          <AppButton type="submit" :loading="isCreating" :disabled="isCreating" size="sm">
+            {{ isCreating ? 'Creating...' : 'Create account' }}
+          </AppButton>
+        </div>
+      </form>
+    </AppModal>
+
+    <!-- Create Resident Account Modal -->
+    <AppModal
+      v-if="showResidentCreateForm"
+      title="Create resident account"
+      :description="`Link the account to a household in ${barangayName}.`"
+      size="md"
+      @close="showResidentCreateForm = false"
+    >
+      <form class="space-y-5" @submit.prevent="handleCreateResidentAccount">
+        <div class="grid gap-4">
+          <div>
+            <AppInput
+              v-model="residentSearch"
+              label="Find household"
+              type="search"
+              placeholder="Search household #, head of family, or purok…"
+              class="mb-2.5"
+            />
+            <AppSelect field-id="resident-household" v-model="newResident.household_id" label="Household" required>
+              <option value="" disabled>Select a household</option>
+              <option v-for="household in filteredResidentCandidates" :key="household.household_id" :value="household.household_id">
+                {{ household.household_number }} — {{ household.head_of_family }} ({{ household.purok }})
+              </option>
+            </AppSelect>
+            <p v-if="isLoadingCandidates" class="mt-1.5 text-xs text-ink-muted">Loading households…</p>
+            <p v-else-if="residentCandidates.length === 0" class="mt-1.5 text-xs text-ink-muted">
+              Every household already has a resident account. Register a new household first.
+            </p>
+            <p v-else-if="selectedHousehold" class="mt-1.5 text-xs text-ink-muted">
+              Credentials go to the head of the family's email:
+              <span v-if="selectedHousehold.head_email" class="font-medium text-ink-secondary">{{ selectedHousehold.head_email }}</span>
+              <span v-else class="font-medium text-ochre-strong">
+                none recorded on this household — add it on the household page first.
+              </span>
+            </p>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <span class="mb-1.5 block text-sm font-semibold text-ink-secondary">Username</span>
+              <p class="rounded-md border border-line bg-sunken px-3.5 py-2.5 font-mono text-sm text-ink-secondary">
+                {{ residentUsername || 'Select a household' }}
+              </p>
+              <p class="mt-1 text-xs text-ink-muted">Generated from the household number.</p>
+            </div>
+            <div>
+              <span class="mb-1.5 block text-sm font-semibold text-ink-secondary">Head of family</span>
+              <p class="rounded-md border border-line bg-sunken px-3.5 py-2.5 text-sm font-medium text-ink-secondary">
+                {{ selectedHousehold?.head_of_family || 'Select a household' }}
+              </p>
+              <p class="mt-1 text-xs text-ink-muted">Pulled from the selected household record.</p>
+            </div>
+          </div>
+          <fieldset>
+            <legend class="mb-2 text-sm font-semibold text-ink-secondary">Deliver generated credentials</legend>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="credential-option" :class="newResident.credential_delivery === 'email' ? 'credential-option-selected' : ''">
+                <input v-model="newResident.credential_delivery" type="radio" value="email" class="mt-0.5" />
+                <span><strong>Email credentials</strong><small>Send credentials to the resident’s email address.</small></span>
+              </label>
+              <label class="credential-option" :class="newResident.credential_delivery === 'screen' ? 'credential-option-selected' : ''">
+                <input v-model="newResident.credential_delivery" type="radio" value="screen" class="mt-0.5" />
+                <span><strong>Show once on screen</strong><small>Display the generated password once after creation.</small></span>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+        <AppAlert v-if="residentCreateError" tone="danger">{{ residentCreateError }}</AppAlert>
+        <div class="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
+          <AppButton type="button" variant="secondary" size="sm" @click="showResidentCreateForm = false">Cancel</AppButton>
+          <AppButton type="submit" :loading="isCreatingResident" :disabled="isCreatingResident || residentCandidates.length === 0" size="sm">
+            {{ isCreatingResident ? 'Creating...' : 'Create resident account' }}
+          </AppButton>
+        </div>
+      </form>
+    </AppModal>
+
     <AppModal v-if="credentialNotice" title="Account created" description="Record these credentials now. For security, this generated password will not be shown again. The user will be asked to choose their own password at first sign-in." size="md" @close="closeCredentialNotice">
         <AppAlert tone="ok" role="status">Credentials are shown once. Store them securely before closing this dialog.</AppAlert>
         <dl class="mt-5 overflow-hidden rounded-xl border border-line text-sm">
@@ -488,9 +607,12 @@ import { useAuthStore } from '@/stores/auth'
 import MediaImage from '@/components/MediaImage.vue'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppCard from '@/components/ui/AppCard.vue'
 import AppInput from '@/components/ui/AppInput.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
+import AppEmptyState from '@/components/ui/AppEmptyState.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 
@@ -669,11 +791,20 @@ onMounted(async () => {
 
 onBeforeUnmount(() => clearTimeout(filterTimer))
 
-async function toggleResidentForm() {
-  if (showResidentCreateForm.value) {
-    showResidentCreateForm.value = false
-    return
-  }
+function openCreateForm() {
+  showResidentCreateForm.value = false
+  createError.value = ''
+  showCreateForm.value = true
+}
+
+function resetFilters() {
+  search.value = ''
+  purokFilter.value = ''
+  statusFilter.value = ''
+}
+
+async function openResidentForm() {
+  showCreateForm.value = false
   showResidentCreateForm.value = true
   residentCreateError.value = ''
   residentSearch.value = ''
@@ -742,7 +873,15 @@ async function handleCreateAccount() {
   try {
     // Status is not sent: a new account is always active, and can be set to
     // inactive later from the list.
-    const response = await authApi.createBarangayAccount({ ...newAccount, assigned_purok: assignedPurok })
+    const response = await authApi.createBarangayAccount({
+      ...newAccount,
+      username: newAccount.username.trim(),
+      first_name: newAccount.first_name.trim(),
+      last_name: newAccount.last_name.trim(),
+      email: newAccount.email.trim(),
+      contact_number: newAccount.contact_number.trim(),
+      assigned_purok: assignedPurok,
+    })
     showCredentialNotice(response.data)
     if (!puroks.value.includes(assignedPurok)) {
       puroks.value = [...puroks.value, assignedPurok].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
@@ -931,10 +1070,6 @@ async function handlePurokChange(account, event) {
 </script>
 
 <style scoped>
-.form-input {
-  @apply min-h-12 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-base text-ink focus:border-navy focus:outline-none focus:ring-2 focus:ring-navy-soft;
-}
-
 .credential-option {
   @apply flex min-h-20 cursor-pointer gap-3 rounded-md border border-line bg-surface p-3 text-sm text-ink-secondary transition-colors hover:border-navy-line hover:bg-navy-soft;
 }
