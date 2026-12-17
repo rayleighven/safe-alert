@@ -1,5 +1,6 @@
 <template>
   <AuthSplitShell
+    :show-background-image="false"
     eyebrow="Authorized access"
     headline="Be informed. Be prepared. Stay safe."
     description="Coordinate household preparedness, evacuation information, and emergency advisories in Baclayon, Bohol."
