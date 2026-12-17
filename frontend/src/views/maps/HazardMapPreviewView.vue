@@ -16,24 +16,24 @@
         class="overflow-hidden rounded-lg border border-line bg-surface shadow-card"
         :class="isFullscreen ? 'flex h-screen w-screen flex-col rounded-none border-0 bg-ink' : ''"
       >
-        <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
+        <header class="flex shrink-0 flex-col items-stretch gap-2 border-b border-line px-3 py-3 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-5">
           <p class="text-xs font-bold uppercase tracking-wider text-ink-muted">Map preview</p>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <div v-if="map.map_image" class="flex items-center gap-1 rounded-xl border border-line bg-sunken p-1">
+          <div class="flex w-full flex-wrap items-center justify-between gap-2 md:w-auto md:justify-end">
+            <div v-if="map.map_image" class="hidden max-w-full items-center gap-1 rounded-xl border border-line bg-sunken p-1 md:flex">
               <button
                 type="button"
-                class="flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface hover:text-ink disabled:cursor-not-allowed disabled:text-line-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)]"
+                class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface hover:text-ink disabled:cursor-not-allowed disabled:text-line-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)] md:h-10 md:w-10"
                 aria-label="Zoom out"
                 :disabled="zoom <= MIN_ZOOM"
                 @click="zoomBy(-ZOOM_STEP)"
               >
                 <span aria-hidden="true" class="text-lg leading-none">&minus;</span>
               </button>
-              <span class="w-11 text-center text-[11px] font-bold tabular-nums text-ink-secondary">{{ zoomLabel }}</span>
+              <span class="w-11 text-center text-xs font-bold tabular-nums text-ink-secondary">{{ zoomLabel }}</span>
               <button
                 type="button"
-                class="flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface hover:text-ink disabled:cursor-not-allowed disabled:text-line-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)]"
+                class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface hover:text-ink disabled:cursor-not-allowed disabled:text-line-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)] md:h-10 md:w-10"
                 aria-label="Zoom in"
                 :disabled="zoom >= MAX_ZOOM"
                 @click="zoomBy(ZOOM_STEP)"
@@ -42,7 +42,7 @@
               </button>
               <button
                 type="button"
-                class="rounded-lg px-2 py-1 text-[11px] font-bold text-ink-muted transition-colors hover:bg-surface hover:text-ink"
+                class="min-h-12 rounded-lg px-2 text-xs font-bold text-ink-muted transition-colors hover:bg-surface hover:text-ink md:min-h-0 md:py-1"
                 aria-label="Reset zoom"
                 @click="resetZoom"
               >
@@ -53,7 +53,7 @@
             <button
               v-if="map.map_image"
               type="button"
-              class="flex h-11 w-11 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)]"
+              class="hidden h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--sa-focus)] md:flex"
               :aria-label="isFullscreen ? 'Exit full screen' : 'View full screen'"
               @click="toggleFullscreen"
             >
@@ -77,15 +77,21 @@
             ref="previewViewport"
             class="relative flex w-full select-none items-center justify-center overflow-hidden"
             :class="[
-              isDragging ? 'cursor-grabbing' : 'cursor-grab',
-              isFullscreen ? 'h-full min-h-0 flex-1' : 'h-[70vh]',
+              isMobileViewport ? 'cursor-zoom-in' : isDragging ? 'cursor-grabbing' : 'cursor-grab',
+              isFullscreen ? 'h-full min-h-0 flex-1' : 'h-[min(58dvh,32rem)] md:h-[70vh]',
             ]"
+            :role="isMobileViewport ? 'button' : undefined"
+            :tabindex="isMobileViewport ? 0 : undefined"
+            :aria-label="isMobileViewport ? 'Open full-screen map image' : undefined"
             @wheel.prevent="onWheel"
             @pointerdown="startPan"
             @pointermove="movePan"
             @pointerup="endPan"
             @pointercancel="endPan"
             @dblclick="toggleZoom"
+            @click="openMobileViewer"
+            @keydown.enter.prevent="openMobileViewer"
+            @keydown.space.prevent="openMobileViewer"
           >
             <MediaImage
               :src="map.map_image"
@@ -147,6 +153,62 @@
         </div>
       </AppCard>
     </template>
+
+    <Teleport to="body">
+      <div
+        v-if="isMobileViewerOpen"
+        class="fixed inset-0 z-[100] flex touch-none flex-col bg-black text-white md:hidden"
+        role="presentation"
+        @click.self="closeMobileViewer"
+      >
+        <section
+          ref="mobileViewerPanel"
+          class="flex min-h-0 flex-1 flex-col"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="`${map?.map_title || 'Hazard map'} image viewer`"
+          tabindex="-1"
+        >
+          <header class="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
+            <p class="min-w-0 truncate text-sm font-medium text-white/90">{{ map?.map_title }}</p>
+            <button
+              type="button"
+              data-autofocus
+              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              aria-label="Close image viewer"
+              @click="closeMobileViewer"
+            >
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </header>
+
+          <div
+            class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+            :aria-label="`Map image, ${Math.round(viewerZoom * 100)}% zoom`"
+            @pointerdown="startViewerGesture"
+            @pointermove="moveViewerGesture"
+            @pointerup="endViewerGesture"
+            @pointercancel="endViewerGesture"
+            @wheel.prevent="zoomViewerBy(viewerZoom + ( $event.deltaY < 0 ? 0.25 : -0.25 ))"
+            @dblclick.prevent="toggleViewerZoom"
+          >
+            <MediaImage
+              :src="map.map_image"
+              :alt="`${map.map_title} high resolution map`"
+              class="h-full w-full select-none object-contain"
+              :style="{ transform: `translate(${viewerPan.x}px, ${viewerPan.y}px) scale(${viewerZoom})` }"
+              draggable="false"
+            />
+          </div>
+
+          <p class="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] pt-2 text-center text-xs text-white/75" aria-live="polite">
+            {{ Math.round(viewerZoom * 100) }}% · Pinch or double-tap to zoom
+          </p>
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -155,6 +217,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import * as mapsApi from '@/services/mapsApi'
 import MediaImage from '@/components/MediaImage.vue'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 import { NOAH_HAZARD_LAYERS } from '@/services/noahHazardLayers'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 import AppCard from '@/components/ui/AppCard.vue'
@@ -178,11 +241,22 @@ const zoom = ref(1)
 const pan = reactive({ x: 0, y: 0 })
 const isFullscreen = ref(false)
 const isDragging = ref(false)
+const isMobileViewport = ref(false)
+const isMobileViewerOpen = ref(false)
+const mobileViewerPanel = ref(null)
+const viewerZoom = ref(1)
+const viewerPan = reactive({ x: 0, y: 0 })
+const viewerPointers = new Map()
 const zoomLabel = computed(() => `${Math.round(zoom.value * 100)}%`)
 const hasNoahLayer = computed(
   () => map.value?.source === 'Project NOAH' && Boolean(NOAH_HAZARD_LAYERS[map.value?.hazard_type]),
 )
 let panStart = null
+let viewerDragStart = null
+let viewerPinchStart = null
+let mobileViewportQuery = null
+
+useFocusTrap(mobileViewerPanel, isMobileViewerOpen, { onEscape: closeMobileViewer })
 
 function hazardTone(hazardType) {
   const tones = { Flood: 'info', 'Storm Surge': 'info', Landslide: 'ochre', Earthquake: 'danger' }
@@ -216,6 +290,7 @@ function onWheel(event) {
 }
 
 function startPan(event) {
+  if (isMobileViewport.value) return
   if (event.button !== 0) return
   isDragging.value = true
   panStart = { x: event.clientX - pan.x, y: event.clientY - pan.y }
@@ -253,7 +328,16 @@ function syncFullscreen() {
 }
 
 function handleKeydown(event) {
-  if (event.key === 'Escape') return // the browser leaves full screen on its own
+  if (event.key === 'Escape') {
+    if (isMobileViewerOpen.value) closeMobileViewer()
+    return // the browser leaves full screen on its own
+  }
+  if (isMobileViewerOpen.value) {
+    if (event.key === '+' || event.key === '=') zoomViewerBy(viewerZoom.value + 0.25)
+    else if (event.key === '-' || event.key === '_') zoomViewerBy(viewerZoom.value - 0.25)
+    else if (event.key === '0') resetViewerZoom()
+    return
+  }
   if (event.key === '+' || event.key === '=') {
     zoomBy(ZOOM_STEP)
   } else if (event.key === '-' || event.key === '_') {
@@ -274,13 +358,127 @@ async function loadMap() {
   }
 }
 
+function openMobileViewer() {
+  if (!isMobileViewport.value || !map.value?.map_image) return
+  resetViewerZoom()
+  isMobileViewerOpen.value = true
+}
+
+function closeMobileViewer() {
+  isMobileViewerOpen.value = false
+  viewerPointers.clear()
+  viewerDragStart = null
+  viewerPinchStart = null
+}
+
+function resetViewerZoom() {
+  viewerZoom.value = 1
+  viewerPan.x = 0
+  viewerPan.y = 0
+}
+
+function zoomViewerBy(value) {
+  viewerZoom.value = Math.min(5, Math.max(1, Math.round(value * 100) / 100))
+  if (viewerZoom.value === 1) {
+    viewerPan.x = 0
+    viewerPan.y = 0
+  }
+}
+
+function distanceBetween(first, second) {
+  return Math.hypot(second.x - first.x, second.y - first.y)
+}
+
+function midpointBetween(first, second) {
+  return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
+}
+
+function startViewerGesture(event) {
+  viewerPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  event.currentTarget.setPointerCapture?.(event.pointerId)
+
+  if (viewerPointers.size === 1) {
+    viewerDragStart = {
+      x: event.clientX,
+      y: event.clientY,
+      panX: viewerPan.x,
+      panY: viewerPan.y,
+    }
+    return
+  }
+
+  if (viewerPointers.size === 2) {
+    const [first, second] = [...viewerPointers.values()]
+    viewerPinchStart = {
+      distance: distanceBetween(first, second),
+      zoom: viewerZoom.value,
+      midpoint: midpointBetween(first, second),
+      panX: viewerPan.x,
+      panY: viewerPan.y,
+    }
+    viewerDragStart = null
+  }
+}
+
+function moveViewerGesture(event) {
+  if (!viewerPointers.has(event.pointerId)) return
+  viewerPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+
+  if (viewerPointers.size >= 2 && viewerPinchStart) {
+    const [first, second] = [...viewerPointers.values()]
+    const distance = distanceBetween(first, second)
+    const midpoint = midpointBetween(first, second)
+    zoomViewerBy(viewerPinchStart.zoom * (distance / Math.max(viewerPinchStart.distance, 1)))
+    if (viewerZoom.value > 1) {
+      viewerPan.x = viewerPinchStart.panX + midpoint.x - viewerPinchStart.midpoint.x
+      viewerPan.y = viewerPinchStart.panY + midpoint.y - viewerPinchStart.midpoint.y
+    }
+    return
+  }
+
+  if (viewerPointers.size === 1 && viewerDragStart && viewerZoom.value > 1) {
+    viewerPan.x = viewerDragStart.panX + event.clientX - viewerDragStart.x
+    viewerPan.y = viewerDragStart.panY + event.clientY - viewerDragStart.y
+  }
+}
+
+function endViewerGesture(event) {
+  viewerPointers.delete(event.pointerId)
+  if (viewerPointers.size < 2) viewerPinchStart = null
+  if (viewerPointers.size === 1) {
+    const [point] = viewerPointers.values()
+    viewerDragStart = {
+      x: point.x,
+      y: point.y,
+      panX: viewerPan.x,
+      panY: viewerPan.y,
+    }
+  } else {
+    viewerDragStart = null
+  }
+}
+
+function toggleViewerZoom() {
+  if (viewerZoom.value > 1) resetViewerZoom()
+  else zoomViewerBy(2)
+}
+
+function syncMobileViewport() {
+  isMobileViewport.value = mobileViewportQuery?.matches || false
+  if (!isMobileViewport.value && isMobileViewerOpen.value) closeMobileViewer()
+}
+
 onMounted(async () => {
+  mobileViewportQuery = window.matchMedia('(max-width: 767.98px)')
+  syncMobileViewport()
+  mobileViewportQuery.addEventListener('change', syncMobileViewport)
   window.addEventListener('keydown', handleKeydown)
   document.addEventListener('fullscreenchange', syncFullscreen)
   await loadMap()
 })
 
 onBeforeUnmount(() => {
+  mobileViewportQuery?.removeEventListener('change', syncMobileViewport)
   window.removeEventListener('keydown', handleKeydown)
   document.removeEventListener('fullscreenchange', syncFullscreen)
   if (document.fullscreenElement) document.exitFullscreen?.()
