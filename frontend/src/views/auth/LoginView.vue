@@ -7,11 +7,25 @@
   >
     <div class="mb-6">
       <h2 class="text-2xl font-bold tracking-tight text-ink sm:text-3xl">Sign in</h2>
-      <div class="mt-2 flex flex-wrap items-center gap-x-2 text-base text-ink-muted">
-        <span>{{ accessLabel ? `Signing in for ${accessLabel}` : 'Authorized community login' }}</span>
-        <router-link :to="{ name: 'access-select' }" class="rounded-sm font-semibold text-navy hover:text-navy-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]">
-          Change area
-        </router-link>
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 shadow-card">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-navy-soft text-navy" aria-hidden="true">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm text-ink-muted">{{ accessLabel ? 'Signing in for' : 'Access area' }}</p>
+            <p class="truncate text-base font-semibold text-ink">{{ accessLabel || 'Authorized community' }}</p>
+          </div>
+        </div>
+        <AppButton :to="{ name: 'access-select' }" variant="secondary" size="sm" class="shrink-0">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+          </svg>
+          {{ accessLabel ? 'Change area' : 'Choose area' }}
+        </AppButton>
       </div>
     </div>
 
