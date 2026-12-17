@@ -95,77 +95,23 @@
       </template>
     </nav>
 
-    <!-- Bottom User Profile Footer -->
-    <div class="shrink-0 border-t border-line-inverse p-3">
-      <div class="flex items-center justify-between gap-2 rounded-md bg-white/5 p-2 transition-colors hover:bg-white/10">
-        <router-link
-          to="/profile"
-          class="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          aria-label="View user profile"
-        >
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white/10 text-xs font-bold text-white">
-            <MediaImage v-if="authStore.user?.avatar" :src="authStore.user.avatar" alt="" class="h-full w-full object-cover"><template #fallback>{{ userInitials }}</template></MediaImage>
-            <span v-else>{{ userInitials }}</span>
-          </div>
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-semibold text-white">{{ displayName }}</p>
-            <p class="truncate text-xs text-ink-inverse-faint">{{ authStore.user?.role }}</p>
-          </div>
-        </router-link>
-        <button
-          type="button"
-          class="flex h-11 w-11 items-center justify-center rounded-md text-ink-inverse-muted transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          title="Log out"
-          aria-label="Log out of SAFE-ALERT"
-          @click="showLogoutConfirm = true"
-        >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    <!-- Confirm Logout Dialog -->
-    <ConfirmActionDialog
-      v-if="showLogoutConfirm"
-      title="Log out of SAFE-ALERT?"
-      message="You will need to sign in again to access your account."
-      confirm-label="Log out"
-      title-id="sidebar-logout-confirmation"
-      @cancel="showLogoutConfirm = false"
-      @confirm="confirmLogout"
-    />
   </aside>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { getPermissions } from '@/services/permissions'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
-import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
-import MediaImage from '@/components/MediaImage.vue'
 
 const authStore = useAuthStore()
-const router = useRouter()
-const showLogoutConfirm = ref(false)
 
 const permissions = computed(() => getPermissions(authStore.user))
-const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'User')
-const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase() || 'U')
 
 const canViewHouseholds = computed(() => permissions.value.canViewHouseholds)
 const canViewSmsBroadcasts = computed(() => permissions.value.canViewSms)
 const canViewReports = computed(() => permissions.value.canViewReports)
 const isSecretary = computed(() => permissions.value.isSecretary)
-
-async function confirmLogout() {
-  showLogoutConfirm.value = false
-  await authStore.logout()
-  router.push({ name: 'login' })
-}
 </script>
 
 <style scoped>
