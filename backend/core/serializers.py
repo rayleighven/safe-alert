@@ -31,6 +31,17 @@ class StrictSerializer(StrictRequiredFieldsMixin, serializers.Serializer):
     pass
 
 
+class StrictWholeNumberField(serializers.IntegerField):
+    """Integer field that rejects booleans and decimal inputs like 3.0 or 3.5."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            raise serializers.ValidationError('Enter a whole number.')
+        if isinstance(data, float) or (isinstance(data, str) and '.' in data):
+            raise serializers.ValidationError('Enter a whole number without decimals.')
+        return super().to_internal_value(data)
+
+
 class BarangaySerializer(StrictModelSerializer):
     class Meta:
         model = Barangay

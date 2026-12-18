@@ -544,10 +544,9 @@ async function saveNewDisaster() {
   isCreatingDisaster.value = true
   newDisasterError.value = ''
   try {
-    const response = await evacuationCentersApi.createDisaster({
+    const response = await evacuationCentersApi.declareDisaster({
       name: newDisaster.name.trim(),
       type: newDisaster.type,
-      status: 'Ongoing',
     })
     const created = response.data
     disasters.value = [created, ...disasters.value]

@@ -49,18 +49,56 @@
         <div class="mb-5 border-b border-line pb-4">
           <h2 class="text-lg font-semibold tracking-tight text-ink">Submit barangay update</h2>
           <p class="mt-1 text-sm leading-relaxed text-ink-muted">
-            Enter confirmed totals. Leave a count blank if it is unknown; enter 0 when none are confirmed. Use aggregate details only; do not include names or personal identifiers.
+            Keep "Not confirmed" enabled for unknown counts; uncheck it and enter 0 when none are confirmed. Use aggregate details only; do not include names or personal identifiers.
           </p>
         </div>
 
         <form class="space-y-5" @submit.prevent="submitReport">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <AppInput
+              v-model="form.as_of"
+              label="Condition as of"
+              type="datetime-local"
+              hint="Optional. Leave blank to use the current time. Cannot be in the future."
+            />
+            <AppTextarea
+              v-if="needsCorrectionReason"
+              v-model="form.correction_reason"
+              label="Correction reason"
+              :rows="2"
+              required
+              :hint="correctionHint"
+              placeholder="Explain why confirmed deaths or missing decreased from your barangay's previous confirmed total."
+            />
+          </div>
+
           <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <AppInput v-model="form.affected_households" label="Affected households" type="number" cast="number" min="0" step="1" />
-            <AppInput v-model="form.people_affected" label="People affected" type="number" cast="number" min="0" step="1" />
-            <AppInput v-model="form.people_evacuated" label="People evacuated" type="number" cast="number" min="0" step="1" />
-            <AppInput v-model="form.injured" label="People injured" type="number" cast="number" min="0" step="1" />
-            <AppInput v-model="form.missing" label="People missing" type="number" cast="number" min="0" step="1" />
-            <AppInput v-model="form.deceased" label="Deaths confirmed" type="number" cast="number" min="0" step="1" />
+            <div v-for="field in countFieldDefs" :key="field.key" class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label :for="`count-${field.key}`" class="text-sm font-medium text-ink">{{ field.label }}</label>
+                <label class="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-muted">
+                  <input
+                    :id="`not-confirmed-${field.key}`"
+                    :checked="unconfirmed[field.key]"
+                    type="checkbox"
+                    class="h-4 w-4 rounded border-line text-navy focus:ring-navy"
+                    @change="toggleUnconfirmed(field.key, $event.target.checked)"
+                  />
+                  <span>Not confirmed</span>
+                </label>
+              </div>
+              <AppInput
+                :field-id="`count-${field.key}`"
+                :model-value="unconfirmed[field.key] ? '' : form[field.key]"
+                type="number"
+                cast="number"
+                min="0"
+                step="1"
+                :disabled="unconfirmed[field.key]"
+                :placeholder="unconfirmed[field.key] ? 'Not confirmed' : '0 if confirmed none'"
+                @update:model-value="(val) => { form[field.key] = val }"
+              />
+            </div>
           </div>
 
           <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -114,26 +152,61 @@
           </article>
         </div>
 
-        <div v-if="overview.barangays.length" class="space-y-3">
-          <AppCard v-for="row in overview.barangays" :key="row.barangay_id" padding="md">
+        <div v-if="displayedBarangays.length" class="space-y-3">
+          <AppCard v-for="row in displayedBarangays" :key="row.barangay_id" padding="md">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 class="text-base font-semibold text-ink">{{ row.barangay_name }}</h3>
                 <p class="mt-1 text-sm text-ink-muted">{{ freshnessLabel(row) }}</p>
               </div>
-              <AppBadge :tone="freshnessTone(row.freshness)" dot>{{ row.freshness }}</AppBadge>
+              <div class="flex flex-wrap items-center justify-end gap-2">
+                <AppBadge
+                  v-for="flag in (row.flags || [])"
+                  :key="flag"
+                  :tone="flagTone(flag)"
+                >
+                  {{ flagLabel(flag) }}
+                </AppBadge>
+                <AppBadge :tone="freshnessTone(row.freshness)" dot>{{ row.freshness }}</AppBadge>
+                <AppButton
+                  variant="secondary"
+                  size="sm"
+                  class="print-hide"
+                  @click="toggleHistory(row.barangay_id)"
+                >
+                  {{ openHistoryBarangayId === row.barangay_id ? 'Hide history' : 'View history' }}
+                </AppButton>
+              </div>
+            </div>
+
+            <div
+              v-if="row.evacuation_comparison && row.flags?.includes('EVACUATION_MISMATCH')"
+              class="mt-3 rounded-md border border-info-line bg-info-soft px-3.5 py-2.5 text-sm text-ink"
+              role="status"
+            >
+              <strong class="font-semibold">Evacuation mismatch:</strong>
+              Confirmed evacuated {{ formatCount(row.evacuation_comparison.reported_evacuated) }}
+              vs {{ formatCount(row.evacuation_comparison.active_checked_in) }} actively checked in.
+            </div>
+            <p
+              v-else-if="row.evacuation_comparison && (row.evacuation_comparison.reported_evacuated !== null || row.evacuation_comparison.active_checked_in > 0)"
+              class="mt-2 text-xs text-ink-muted"
+            >
+              Active shelter check-ins: {{ formatCount(row.evacuation_comparison.active_checked_in) }} · Reported evacuated: {{ formatCount(row.evacuation_comparison.reported_evacuated) }}
+            </p>
+
+            <div v-if="row.confirmed_counts" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+              <div v-for="item in totalCards" :key="item.key" class="rounded-md bg-sunken px-3 py-2">
+                <p class="text-xs font-medium text-ink-muted">{{ item.label }}</p>
+                <p class="mt-0.5 font-semibold tabular-nums text-ink">{{ formatCount(row.confirmed_counts[item.key]?.value) }}</p>
+                <p class="mt-0.5 text-[11px] text-ink-faint">{{ formatCountAge(row.confirmed_counts[item.key]) }}</p>
+              </div>
             </div>
 
             <div v-if="row.latest_report" class="mt-4 border-t border-line pt-4">
               <p v-if="row.latest_report.situation_summary" class="whitespace-pre-line text-sm leading-relaxed text-ink-secondary">
                 {{ row.latest_report.situation_summary }}
               </p>
-              <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                <div v-for="item in totalCards" :key="item.key" class="rounded-md bg-sunken px-3 py-2">
-                  <p class="text-xs font-medium text-ink-muted">{{ item.label }}</p>
-                  <p class="mt-0.5 font-semibold tabular-nums text-ink">{{ formatCount(row.latest_report[item.key]) }}</p>
-                </div>
-              </div>
               <div class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 xl:grid-cols-4">
                 <p><span class="text-ink-muted">Roads:</span> <strong class="font-semibold text-ink">{{ row.latest_report.road_access }}</strong></p>
                 <p><span class="text-ink-muted">Water:</span> <strong class="font-semibold text-ink">{{ row.latest_report.water_status }}</strong></p>
@@ -143,7 +216,59 @@
               <p v-if="row.latest_report.urgent_needs" class="mt-3 rounded-md border border-ochre-line bg-ochre-soft px-3.5 py-3 text-sm leading-relaxed text-ink">
                 <strong class="font-semibold">Urgent needs:</strong> {{ row.latest_report.urgent_needs }}
               </p>
-              <p class="mt-3 text-xs text-ink-faint">Submitted by {{ row.latest_report.submitted_by_name }}</p>
+              <p v-if="row.latest_report.correction_reason" class="mt-2 rounded-md border border-line bg-sunken px-3 py-2 text-xs text-ink-secondary">
+                <strong class="font-semibold text-ink">Correction reason:</strong> {{ row.latest_report.correction_reason }}
+              </p>
+              <p class="mt-3 text-xs text-ink-faint">
+                Submitted by {{ row.latest_report.submitted_by_name }} · As of {{ formatDateTime(row.latest_report.as_of) }} · Recorded {{ formatDateTime(row.latest_report.submitted_at) }}
+              </p>
+            </div>
+
+            <div
+              v-if="openHistoryBarangayId === row.barangay_id"
+              class="print-hide mt-4 border-t border-line pt-4"
+            >
+              <h4 class="text-sm font-semibold text-ink">Report history · {{ row.barangay_name }}</h4>
+              <p v-if="historyLoading[row.barangay_id]" class="mt-2 text-sm text-ink-muted">Loading report history...</p>
+              <AppAlert v-else-if="historyError[row.barangay_id]" tone="danger" class="mt-2">
+                {{ historyError[row.barangay_id] }}
+              </AppAlert>
+              <p v-else-if="!(historyByBarangay[row.barangay_id]?.length)" class="mt-2 text-sm text-ink-muted">
+                No submitted reports for this barangay yet.
+              </p>
+              <ul v-else class="mt-3 space-y-2">
+                <li
+                  v-for="entry in historyByBarangay[row.barangay_id]"
+                  :key="entry.report_id"
+                  class="rounded-md border border-line bg-sunken p-3 text-xs"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-ink-muted">
+                    <span>
+                      <strong class="text-ink">As of {{ formatDateTime(entry.as_of) }}</strong>
+                      · Recorded {{ formatDateTime(entry.submitted_at) }}
+                    </span>
+                    <span>Submitted by {{ entry.submitted_by_name }}</span>
+                  </div>
+                  <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                    <div v-for="item in totalCards" :key="item.key">
+                      <span class="text-ink-muted">{{ item.label }}:</span>
+                      <strong class="ml-1 tabular-nums text-ink">{{ formatCount(entry[item.key]) }}</strong>
+                    </div>
+                  </div>
+                  <p class="mt-2 text-ink-muted">
+                    Roads {{ entry.road_access }} · Water {{ entry.water_status }} · Power {{ entry.power_status }} · Comms {{ entry.communications_status }}
+                  </p>
+                  <p v-if="entry.urgent_needs" class="mt-1 text-ink">
+                    <strong>Urgent needs:</strong> {{ entry.urgent_needs }}
+                  </p>
+                  <p v-if="entry.situation_summary" class="mt-1 text-ink-secondary">
+                    {{ entry.situation_summary }}
+                  </p>
+                  <p v-if="entry.correction_reason" class="mt-1 text-ink">
+                    <strong>Correction reason:</strong> {{ entry.correction_reason }}
+                  </p>
+                </li>
+              </ul>
             </div>
           </AppCard>
         </div>
@@ -177,6 +302,7 @@ import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 const authStore = useAuthStore()
 const permissions = computed(() => getPermissions(authStore.user))
 const canSubmit = computed(() => permissions.value.canSubmitSituationReports)
+const isMdrrmo = computed(() => authStore.user?.role === 'MDRRMO Officer')
 
 const disasters = ref([])
 const barangays = ref([])
@@ -189,11 +315,23 @@ const loadError = ref('')
 const formError = ref('')
 const successMessage = ref('')
 const updatedAt = ref(null)
+const openHistoryBarangayId = ref('')
+const historyByBarangay = reactive({})
+const historyLoading = reactive({})
+const historyError = reactive({})
 let refreshTimer
 
 const roadOptions = ['Unknown', 'Passable', 'Restricted', 'Blocked']
 const utilityOptions = ['Unknown', 'Available', 'Disrupted']
-const countFields = ['affected_households', 'people_affected', 'people_evacuated', 'injured', 'missing', 'deceased']
+const countFieldDefs = [
+  { key: 'affected_households', label: 'Affected households' },
+  { key: 'people_affected', label: 'People affected' },
+  { key: 'people_evacuated', label: 'People evacuated' },
+  { key: 'injured', label: 'People injured' },
+  { key: 'missing', label: 'People missing' },
+  { key: 'deceased', label: 'Deaths confirmed' },
+]
+const countFields = countFieldDefs.map((field) => field.key)
 const totalCards = [
   { key: 'affected_households', label: 'Affected households' },
   { key: 'people_affected', label: 'People affected' },
@@ -203,7 +341,16 @@ const totalCards = [
   { key: 'deceased', label: 'Deaths' },
 ]
 
+const flagMeta = {
+  ROAD_BLOCKED: { label: 'Road blocked', tone: 'danger' },
+  URGENT_NEEDS: { label: 'Urgent needs', tone: 'ochre' },
+  CASUALTIES: { label: 'Casualties', tone: 'danger' },
+  EVACUATION_MISMATCH: { label: 'Evacuation mismatch', tone: 'info' },
+}
+
 const form = reactive({
+  as_of: '',
+  correction_reason: '',
   affected_households: '',
   people_affected: '',
   people_evacuated: '',
@@ -218,12 +365,100 @@ const form = reactive({
   situation_summary: '',
 })
 
+const unconfirmed = reactive({
+  affected_households: true,
+  people_affected: true,
+  people_evacuated: true,
+  injured: true,
+  missing: true,
+  deceased: true,
+})
+
+function toggleUnconfirmed(field, isUnconfirmed) {
+  unconfirmed[field] = isUnconfirmed
+  if (isUnconfirmed) {
+    form[field] = ''
+  }
+}
+
+const currentBarangayConfirmed = computed(() => {
+  const barangayId = authStore.user?.barangay
+  const row = overview.value?.barangays?.find((item) => item.barangay_id === barangayId) || overview.value?.barangays?.[0]
+  return row?.confirmed_counts || null
+})
+
+function barangayPriorityRank(row) {
+  if ((row.flags?.length || 0) > 0) return 0
+  if (row.freshness === 'Overdue') return 1
+  if (row.freshness === 'Current') return 2
+  return 3
+}
+
+const displayedBarangays = computed(() => {
+  const rows = overview.value?.barangays || []
+  if (!isMdrrmo.value) return rows
+  const freshnessOrder = { Overdue: 0, Current: 1, 'No report': 2 }
+  return [...rows].sort((a, b) => {
+    const rankDiff = barangayPriorityRank(a) - barangayPriorityRank(b)
+    if (rankDiff !== 0) return rankDiff
+    const freshnessDiff = (freshnessOrder[a.freshness] ?? 3) - (freshnessOrder[b.freshness] ?? 3)
+    if (freshnessDiff !== 0) return freshnessDiff
+    return a.barangay_name.localeCompare(b.barangay_name)
+  })
+})
+
+const needsCorrectionReason = computed(() => {
+  const confirmed = currentBarangayConfirmed.value
+  if (!confirmed) return false
+  const prevDeceased = confirmed.deceased?.value
+  const prevMissing = confirmed.missing?.value
+  const deceasedDecreased = (
+    !unconfirmed.deceased
+    && form.deceased !== ''
+    && Number.isInteger(Number(form.deceased))
+    && prevDeceased !== null
+    && prevDeceased !== undefined
+    && Number(form.deceased) < prevDeceased
+  )
+  const missingDecreased = (
+    !unconfirmed.missing
+    && form.missing !== ''
+    && Number.isInteger(Number(form.missing))
+    && prevMissing !== null
+    && prevMissing !== undefined
+    && Number(form.missing) < prevMissing
+  )
+  return deceasedDecreased || missingDecreased
+})
+
+const correctionHint = computed(() => {
+  if (!needsCorrectionReason.value) {
+    return 'Only required when decreasing a previously confirmed deceased or missing count.'
+  }
+  const confirmed = currentBarangayConfirmed.value
+  return `Required: previous confirmed counts are Missing ${confirmed?.missing?.value ?? 'Not confirmed'}, Deaths ${confirmed?.deceased?.value ?? 'Not confirmed'}.`
+})
+
 const formattedAsOf = computed(() => updatedAt.value
   ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(updatedAt.value)
   : 'not yet refreshed')
 
 function formatCount(value) {
-  return value === null || value === undefined ? '—' : new Intl.NumberFormat('en-PH').format(value)
+  return value === null || value === undefined ? 'Not confirmed' : new Intl.NumberFormat('en-PH').format(value)
+}
+
+function formatCountAge(entry) {
+  if (!entry || entry.value === null || entry.value === undefined) return 'Not confirmed'
+  const ageText = entry.age_minutes < 1 ? 'As of just now' : `As of ${entry.age_minutes}m ago`
+  return entry.is_carried_forward ? `Carried forward · ${ageText}` : ageText
+}
+
+function flagLabel(flag) {
+  return flagMeta[flag]?.label || flag
+}
+
+function flagTone(flag) {
+  return flagMeta[flag]?.tone || 'neutral'
 }
 
 function freshnessLabel(row) {
@@ -231,8 +466,9 @@ function freshnessLabel(row) {
     if (row.freshness === 'Overdue') return `No report submitted · incident active for ${row.age_minutes} minutes`
     return `Waiting for first report · incident active for ${row.age_minutes} minutes`
   }
-  if (row.age_minutes < 1) return 'Updated just now'
-  return `Updated ${row.age_minutes} minutes ago · ${formatDateTime(row.latest_report.submitted_at)}`
+  const asOfFormatted = formatDateTime(row.latest_report.as_of)
+  if (row.age_minutes < 1) return `As of just now · ${asOfFormatted}`
+  return `As of ${row.age_minutes} minutes ago · ${asOfFormatted}`
 }
 
 function freshnessTone(freshness) {
@@ -287,14 +523,59 @@ async function loadOverview() {
   }
 }
 
+function clearHistoryCache() {
+  openHistoryBarangayId.value = ''
+  for (const key of Object.keys(historyByBarangay)) delete historyByBarangay[key]
+  for (const key of Object.keys(historyLoading)) delete historyLoading[key]
+  for (const key of Object.keys(historyError)) delete historyError[key]
+}
+
+async function loadHistory(barangayId) {
+  if (!selectedDisasterId.value || !barangayId) return
+  historyLoading[barangayId] = true
+  historyError[barangayId] = ''
+  try {
+    const response = await situationReportsApi.listSituationReports({
+      disaster: selectedDisasterId.value,
+      barangay: barangayId,
+      page_size: 200,
+    })
+    const entries = [...listResults(response)].sort((a, b) => {
+      const asOfDiff = new Date(b.as_of).getTime() - new Date(a.as_of).getTime()
+      if (asOfDiff !== 0) return asOfDiff
+      return new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime()
+    })
+    historyByBarangay[barangayId] = entries
+  } catch (error) {
+    historyError[barangayId] = extractApiError(error, 'Report history could not be loaded.')
+  } finally {
+    historyLoading[barangayId] = false
+  }
+}
+
+async function toggleHistory(barangayId) {
+  if (openHistoryBarangayId.value === barangayId) {
+    openHistoryBarangayId.value = ''
+    return
+  }
+  openHistoryBarangayId.value = barangayId
+  await loadHistory(barangayId)
+}
+
 function changeDisaster(disasterId) {
   selectedDisasterId.value = disasterId
   overview.value = null
+  clearHistoryCache()
   return loadOverview()
 }
 
 function resetForm() {
-  for (const field of countFields) form[field] = ''
+  form.as_of = ''
+  form.correction_reason = ''
+  for (const field of countFields) {
+    form[field] = ''
+    unconfirmed[field] = true
+  }
   form.road_access = 'Unknown'
   form.water_status = 'Unknown'
   form.power_status = 'Unknown'
@@ -303,8 +584,32 @@ function resetForm() {
   form.situation_summary = ''
 }
 
+function extractApiError(error, fallback) {
+  const detail = error?.response?.data
+  if (typeof detail === 'string') return detail
+  if (detail?.detail) return detail.detail
+  if (detail && typeof detail === 'object') {
+    const messages = Object.values(detail).flat().filter(Boolean)
+    if (messages.length) return messages.join(' ')
+  }
+  return fallback
+}
+
 async function submitReport() {
-  const hasCount = countFields.some((field) => form[field] !== '')
+  for (const field of countFields) {
+    if (unconfirmed[field]) continue
+    if (form[field] === '' || form[field] === null || form[field] === undefined) {
+      formError.value = 'Enter a whole number (0 or higher) for each confirmed count, or mark it as Not confirmed.'
+      return
+    }
+    const numeric = Number(form[field])
+    if (!Number.isInteger(numeric) || numeric < 0) {
+      formError.value = 'All count fields must be non-negative whole numbers.'
+      return
+    }
+  }
+
+  const hasCount = countFields.some((field) => !unconfirmed[field])
   const hasCondition = [form.road_access, form.water_status, form.power_status, form.communications_status]
     .some((value) => value !== 'Unknown')
   const hasUpdateText = form.urgent_needs.trim() || form.situation_summary.trim()
@@ -313,13 +618,36 @@ async function submitReport() {
     return
   }
 
+  if (form.as_of) {
+    const chosen = new Date(form.as_of)
+    if (Number.isNaN(chosen.getTime())) {
+      formError.value = 'Enter a valid report timestamp.'
+      return
+    }
+    if (chosen.getTime() > Date.now()) {
+      formError.value = 'Report time (as of) cannot be in the future.'
+      return
+    }
+  }
+
+  if (needsCorrectionReason.value && !form.correction_reason.trim()) {
+    formError.value = 'Provide a correction reason when decreasing a previously confirmed deceased or missing count.'
+    return
+  }
+
   isSubmitting.value = true
   formError.value = ''
   successMessage.value = ''
   try {
     const payload = { disaster: selectedDisasterId.value }
+    if (form.as_of) {
+      payload.as_of = new Date(form.as_of).toISOString()
+    }
+    if (needsCorrectionReason.value && form.correction_reason.trim()) {
+      payload.correction_reason = form.correction_reason.trim()
+    }
     for (const field of countFields) {
-      payload[field] = form[field] === '' ? null : form[field]
+      payload[field] = unconfirmed[field] ? null : Number(form[field])
     }
     payload.road_access = form.road_access
     payload.water_status = form.water_status
@@ -331,12 +659,13 @@ async function submitReport() {
     await situationReportsApi.submitSituationReport(payload)
     resetForm()
     successMessage.value = 'Situation report submitted.'
+    const openBarangay = openHistoryBarangayId.value
     await loadOverview()
+    if (openBarangay) {
+      await loadHistory(openBarangay)
+    }
   } catch (error) {
-    const detail = error?.response?.data
-    formError.value = typeof detail === 'string'
-      ? detail
-      : detail?.detail || 'The report could not be submitted. Check the information and try again.'
+    formError.value = extractApiError(error, 'The report could not be submitted. Check the information and try again.')
   } finally {
     isSubmitting.value = false
   }

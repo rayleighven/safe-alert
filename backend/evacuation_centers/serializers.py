@@ -1,7 +1,7 @@
 from PIL import Image, UnidentifiedImageError
 from django.utils import timezone
 from rest_framework import serializers
-from core.serializers import StrictModelSerializer
+from core.serializers import StrictModelSerializer, StrictSerializer, StrictWholeNumberField
 
 from accounts.models import User
 from core.choices import DisasterStatus, EntryStatus, UserRole, UserStatus
@@ -108,22 +108,58 @@ class EvacuationCenterSerializer(StrictModelSerializer):
 
 class DisasterSerializer(StrictModelSerializer):
     has_impact_log = serializers.SerializerMethodField()
+    impact_finalized_by_name = serializers.SerializerMethodField()
+    impact_finalized_at = serializers.SerializerMethodField()
+    resolved_by_name = serializers.SerializerMethodField()
+    reopened_by_name = serializers.SerializerMethodField()
+    report_interval_minutes = StrictWholeNumberField(required=False, min_value=1)
 
     class Meta:
         model = Disaster
         fields = [
             'disaster_id', 'barangay', 'type', 'name', 'status', 'declared_at',
-            'resolved_at', 'has_impact_log',
+            'resolved_at', 'resolved_by', 'resolved_by_name',
+            'reopened_at', 'reopened_by', 'reopened_by_name',
+            'resolution_note', 'report_interval_minutes',
+            'has_impact_log', 'impact_finalized_by_name', 'impact_finalized_at',
         ]
-        read_only_fields = ['disaster_id', 'declared_at', 'has_impact_log']
+        read_only_fields = [
+            'disaster_id', 'declared_at', 'resolved_at', 'resolved_by',
+            'resolved_by_name', 'reopened_at', 'reopened_by',
+            'reopened_by_name', 'resolution_note',
+            'has_impact_log', 'impact_finalized_by_name', 'impact_finalized_at',
+        ]
         extra_kwargs = {'barangay': {'required': False, 'allow_null': True}}
 
-    def get_has_impact_log(self, obj):
+    def _get_impact(self, obj):
         try:
-            obj.impact_record
-            return True
+            return obj.impact_record
         except DisasterImpact.DoesNotExist:
-            return False
+            return None
+
+    def get_has_impact_log(self, obj):
+        return self._get_impact(obj) is not None
+
+    def get_impact_finalized_by_name(self, obj):
+        impact = self._get_impact(obj)
+        if not impact or not impact.finalized_by:
+            return None
+        return self._display_name(impact.finalized_by)
+
+    def get_impact_finalized_at(self, obj):
+        impact = self._get_impact(obj)
+        return impact.finalized_at if impact else None
+
+    def _display_name(self, user):
+        if not user:
+            return None
+        return user.get_full_name() or user.username
+
+    def get_resolved_by_name(self, obj):
+        return self._display_name(obj.resolved_by)
+
+    def get_reopened_by_name(self, obj):
+        return self._display_name(obj.reopened_by)
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -140,47 +176,58 @@ class DisasterSerializer(StrictModelSerializer):
                     })
             if self.instance is None:
                 attrs['barangay'] = user.barangay
-            if self.instance is None and user.role == UserRole.BARANGAY_KAGAWAD_TANOD:
-                if attrs.get('status', DisasterStatus.ONGOING) != DisasterStatus.ONGOING or attrs.get('resolved_at'):
-                    raise serializers.ValidationError({
-                        'status': 'Barangay Kagawad/Tanod may only declare an ongoing disaster.',
-                    })
-                attrs['status'] = DisasterStatus.ONGOING
 
-        new_status = attrs.get('status', getattr(self.instance, 'status', DisasterStatus.ONGOING))
-        if new_status == DisasterStatus.RESOLVED:
-            if (
-                self.instance is not None
-                and EvacuationRecord.objects.filter(
-                    disaster=self.instance,
-                    entry_status=EntryStatus.CHECKED_IN,
-                ).exists()
-            ):
+        if self.instance is None:
+            requested_status = attrs.get('status', DisasterStatus.ONGOING)
+            if requested_status != DisasterStatus.ONGOING or attrs.get('resolved_at'):
                 raise serializers.ValidationError({
-                    'status': 'All checked-in households must be marked as departed before resolving this disaster.',
+                    'status': 'Newly declared disasters must start with Ongoing status.',
                 })
-            attrs.setdefault('resolved_at', getattr(self.instance, 'resolved_at', None) or timezone.now())
-        elif 'status' in attrs and new_status == DisasterStatus.ONGOING:
-            attrs['resolved_at'] = None
+            attrs['status'] = DisasterStatus.ONGOING
+        elif 'status' in attrs and attrs['status'] != self.instance.status:
+            raise serializers.ValidationError({
+                'status': 'Disaster status cannot be changed via update. Use the resolve or reopen endpoint.',
+            })
+
         return attrs
+
+
+class DisasterResolveSerializer(StrictSerializer):
+    resolution_note = serializers.CharField(required=False, allow_blank=True, default='')
+    confirm_open_checkins = serializers.BooleanField(required=False, default=False)
+    confirm_urgent_needs = serializers.BooleanField(required=False, default=False)
+
+
+class DisasterReopenSerializer(StrictSerializer):
+    reason = serializers.CharField(required=False, allow_blank=True, default='')
 
 
 class DisasterImpactSerializer(StrictModelSerializer):
     logged_by_name = serializers.SerializerMethodField()
+    finalized_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = DisasterImpact
         fields = [
             'impact_id', 'disaster', 'logged_by_name', 'logged_at',
+            'finalized_by', 'finalized_by_name', 'finalized_at',
             'affected_households', 'people_affected', 'people_evacuated',
             'injured', 'missing', 'deceased', 'houses_damaged',
             'houses_destroyed', 'estimated_damage_cost',
             'infrastructure_damage', 'agriculture_damage', 'other_damage',
         ]
-        read_only_fields = ['impact_id', 'disaster', 'logged_by_name', 'logged_at']
+        read_only_fields = [
+            'impact_id', 'disaster', 'logged_by_name', 'logged_at',
+            'finalized_by', 'finalized_by_name', 'finalized_at',
+        ]
 
     def get_logged_by_name(self, obj):
         return obj.logged_by.get_full_name() or obj.logged_by.username
+
+    def get_finalized_by_name(self, obj):
+        if not obj.finalized_by:
+            return None
+        return obj.finalized_by.get_full_name() or obj.finalized_by.username
 
     def validate_estimated_damage_cost(self, value):
         if value is not None and value < 0:

@@ -77,12 +77,30 @@ class Disaster(models.Model):
     status = models.CharField(max_length=20, choices=DisasterStatus.choices, default=DisasterStatus.ONGOING)
     declared_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='disasters_resolved',
+        null=True,
+        blank=True,
+    )
+    reopened_at = models.DateTimeField(null=True, blank=True)
+    reopened_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='disasters_reopened',
+        null=True,
+        blank=True,
+    )
+    resolution_note = models.TextField(blank=True, default='')
+    report_interval_minutes = models.PositiveIntegerField(default=60)
 
     class Meta:
         db_table = 'disasters'
         constraints = [
             models.CheckConstraint(condition=models.Q(type__in=DisasterType.values), name='disasters_type_valid'),
             models.CheckConstraint(condition=models.Q(status__in=DisasterStatus.values), name='disasters_status_valid'),
+            models.CheckConstraint(condition=models.Q(report_interval_minutes__gte=1), name='disasters_report_interval_valid'),
         ]
 
     def __str__(self):
@@ -104,6 +122,14 @@ class DisasterImpact(models.Model):
         related_name='disaster_impacts_logged',
     )
     logged_at = models.DateTimeField(auto_now=True)
+    finalized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='disaster_impacts_finalized',
+        null=True,
+        blank=True,
+    )
+    finalized_at = models.DateTimeField(null=True, blank=True)
     affected_households = models.PositiveIntegerField(null=True, blank=True)
     people_affected = models.PositiveIntegerField(null=True, blank=True)
     people_evacuated = models.PositiveIntegerField(null=True, blank=True)

@@ -11,10 +11,11 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
-from accounts.models import User
-from core.choices import UserRole, UserStatus
+from accounts.models import AuditLog, User
+from core.choices import AuditAction, UserRole, UserStatus
 from core.models import Barangay, Disaster, DisasterImpact
 from households.models import Household
+from situation_reports.models import SituationReport
 
 from .models import EvacuationCenter, EvacuationRecord
 
@@ -586,7 +587,7 @@ class EvacuationRecordIntegrityTests(TestCase):
         self.center.refresh_from_db()
         self.assertTrue(self.center.is_archived)
 
-    def test_cannot_resolve_disaster_with_open_checked_in_records_until_departed(self):
+    def test_resolve_with_open_checkins_requires_confirmation_and_note_then_audits_override(self):
         local_disaster = Disaster.objects.create(
             barangay=self.barangay, type='Flood', name='Barangay Flood', status='Ongoing',
         )
@@ -597,29 +598,44 @@ class EvacuationRecordIntegrityTests(TestCase):
         )
         self.assertEqual(created.status_code, 201, created.json())
 
-        blocked = self.client.patch(
-            reverse('disaster-detail', args=[local_disaster.disaster_id]),
-            {'status': 'Resolved'},
-            format='json',
-        )
-        self.assertEqual(blocked.status_code, 400)
-        self.assertIn('status', blocked.json())
+        resolve_url = reverse('disaster-resolve', args=[local_disaster.disaster_id])
+
+        # Without confirmation & note, resolve warns and rejects with open_checkins_count.
+        rejected = self.client.post(resolve_url, {}, format='json')
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.json()['open_checkins_count'], 1)
+        self.assertTrue(rejected.json()['requires_confirmation'])
+
+        # Confirmation without a note is still rejected.
+        no_note = self.client.post(resolve_url, {'confirm_open_checkins': True}, format='json')
+        self.assertEqual(no_note.status_code, 400)
+        self.assertEqual(no_note.json()['open_checkins_count'], 1)
         local_disaster.refresh_from_db()
         self.assertEqual(local_disaster.status, 'Ongoing')
 
-        self.client.patch(
-            reverse('evacuation-record-detail', args=[created.json()['record_id']]),
-            {'entry_status': 'Departed'},
-            format='json',
-        )
-        resolved = self.client.patch(
-            reverse('disaster-detail', args=[local_disaster.disaster_id]),
-            {'status': 'Resolved'},
+        # With explicit confirmation and a non-empty resolution_note, resolve succeeds and audits override.
+        resolved = self.client.post(
+            resolve_url,
+            {
+                'confirm_open_checkins': True,
+                'resolution_note': 'Evacuees transferred to municipal shelter.',
+            },
             format='json',
         )
         self.assertEqual(resolved.status_code, 200, resolved.json())
         local_disaster.refresh_from_db()
         self.assertEqual(local_disaster.status, 'Resolved')
+        self.assertEqual(local_disaster.resolved_by, self.secretary)
+        self.assertEqual(local_disaster.resolution_note, 'Evacuees transferred to municipal shelter.')
+
+        audit = AuditLog.objects.filter(
+            table_affected='disasters',
+            record_id=local_disaster.disaster_id,
+            action=AuditAction.UPDATE,
+        ).first()
+        self.assertIsNotNone(audit)
+        self.assertIn('Barangay Secretary', audit.record_label)
+        self.assertIn('override: 1 open check-ins', audit.record_label)
 
 
 class EvacuationCenterPhotoTests(TestCase):
@@ -1013,31 +1029,40 @@ class CrossBarangayEvacuationAndDisasterAuthorizationTests(TestCase):
 
     def test_barangay_chair_can_resolve_own_disaster_and_mdrrmo_manages_global(self):
         self.client.force_authenticate(self.cambanac_chair)
-        own_resolve = self.client.patch(
-            reverse('disaster-detail', args=[self.cb_disaster.disaster_id]),
-            {'status': 'Resolved'},
+        own_resolve = self.client.post(
+            reverse('disaster-resolve', args=[self.cb_disaster.disaster_id]),
+            {'resolution_note': 'All clear.'},
             format='json',
         )
         self.assertEqual(own_resolve.status_code, 200, own_resolve.json())
         self.cb_disaster.refresh_from_db()
         self.assertEqual(self.cb_disaster.status, 'Resolved')
+        self.assertEqual(self.cb_disaster.resolved_by, self.cambanac_chair)
         self.assertIsNotNone(self.cb_disaster.resolved_at)
 
         self.client.force_authenticate(self.mdrrmo)
         global_create = self.client.post(
-            reverse('disaster-list'),
+            reverse('disaster-declare'),
             {'name': 'Municipal Typhoon', 'type': 'Storm Surge'},
             format='json',
         )
         self.assertEqual(global_create.status_code, 201, global_create.json())
         self.assertIsNone(global_create.json()['barangay'])
 
-        global_resolve = self.client.patch(
-            reverse('disaster-detail', args=[self.global_disaster.disaster_id]),
-            {'status': 'Resolved'},
+        global_resolve = self.client.post(
+            reverse('disaster-resolve', args=[self.global_disaster.disaster_id]),
+            {},
             format='json',
         )
         self.assertEqual(global_resolve.status_code, 200, global_resolve.json())
+
+        # Generic PATCH cannot change status even for MDRRMO.
+        patch_reopen = self.client.patch(
+            reverse('disaster-detail', args=[self.global_disaster.disaster_id]),
+            {'status': 'Ongoing'},
+            format='json',
+        )
+        self.assertEqual(patch_reopen.status_code, 400)
 
         # Hard-delete stays disabled even for MDRRMO.
         self.assertEqual(
@@ -1143,3 +1168,347 @@ class DisasterImpactReadAccessTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.municipal_impact.refresh_from_db()
         self.assertEqual(self.municipal_impact.people_affected, 90)
+
+
+class DisasterLifecycleRoleTests(TestCase):
+    """Verify declare/resolve/reopen permissions, generic PATCH status rejection, and audit logs."""
+
+    def setUp(self):
+        self.cambanac = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol', contact_number='09171110001',
+        )
+        self.poblacion = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol', contact_number='09171110002',
+        )
+
+        def mk(username, role, barangay):
+            return User.objects.create_user(
+                username=username, password='Correct-Horse-Battery-Staple-123!',
+                role=role, barangay=barangay, status=UserStatus.ACTIVE, assigned_purok='Purok 1',
+            )
+
+        self.secretary = mk('lc_sec', UserRole.BARANGAY_SECRETARY, self.cambanac)
+        self.chair = mk('lc_chair', UserRole.BDRRMC_CHAIRPERSON, self.cambanac)
+        self.kagawad = mk('lc_kag', UserRole.BARANGAY_KAGAWAD_TANOD, self.cambanac)
+        self.bhw = mk('lc_bhw', UserRole.BARANGAY_HEALTHWORKER, self.cambanac)
+        self.resident = mk('lc_res', UserRole.RESIDENT, self.cambanac)
+        self.other_sec = mk('lc_other_sec', UserRole.BARANGAY_SECRETARY, self.poblacion)
+        self.mdrrmo = mk('lc_mdrrmo', UserRole.MDRRMO_OFFICER, None)
+        self.client = APIClient()
+
+    def test_declare_endpoint_role_matrix_and_audit(self):
+        for actor in (self.secretary, self.chair, self.kagawad, self.mdrrmo):
+            self.client.force_authenticate(actor)
+            resp = self.client.post(
+                reverse('disaster-declare'),
+                {'name': f'Incident by {actor.username}', 'type': 'Flood'},
+                format='json',
+            )
+            self.assertEqual(resp.status_code, 201, resp.json())
+            disaster_id = resp.json()['disaster_id']
+            expected_barangay = None if actor == self.mdrrmo else str(self.cambanac.barangay_id)
+            self.assertEqual(resp.json()['barangay'], expected_barangay)
+            audit = AuditLog.objects.filter(
+                user=actor, action=AuditAction.CREATE, table_affected='disasters', record_id=disaster_id,
+            ).first()
+            self.assertIsNotNone(audit)
+            self.assertIn(actor.role, audit.record_label)
+
+        for actor in (self.bhw, self.resident):
+            self.client.force_authenticate(actor)
+            resp = self.client.post(
+                reverse('disaster-declare'),
+                {'name': 'Blocked', 'type': 'Flood'},
+                format='json',
+            )
+            self.assertEqual(resp.status_code, 403)
+
+    def test_generic_patch_cannot_change_status(self):
+        disaster = Disaster.objects.create(barangay=self.cambanac, type='Flood', name='Flood 1', status='Ongoing')
+        for actor in (self.secretary, self.chair, self.mdrrmo):
+            self.client.force_authenticate(actor)
+            resp = self.client.patch(
+                reverse('disaster-detail', args=[disaster.disaster_id]),
+                {'status': 'Resolved'},
+                format='json',
+            )
+            self.assertEqual(resp.status_code, 400)
+            # Metadata updates without status still succeed.
+            meta = self.client.patch(
+                reverse('disaster-detail', args=[disaster.disaster_id]),
+                {'name': f'Renamed by {actor.username}'},
+                format='json',
+            )
+            self.assertEqual(meta.status_code, 200)
+
+    def test_resolve_permissions_across_all_roles(self):
+        local_disaster = Disaster.objects.create(barangay=self.cambanac, type='Flood', name='Local Flood', status='Ongoing')
+        global_disaster = Disaster.objects.create(barangay=None, type='Storm Surge', name='Global Surge', status='Ongoing')
+
+        # Kagawad, BHW, Resident cannot resolve local disaster.
+        for actor in (self.kagawad, self.bhw, self.resident):
+            self.client.force_authenticate(actor)
+            self.assertEqual(
+                self.client.post(reverse('disaster-resolve', args=[local_disaster.disaster_id]), {}, format='json').status_code,
+                403,
+            )
+
+        # Other barangay's secretary cannot see/resolve local disaster.
+        self.client.force_authenticate(self.other_sec)
+        self.assertEqual(
+            self.client.post(reverse('disaster-resolve', args=[local_disaster.disaster_id]), {}, format='json').status_code,
+            404,
+        )
+
+        # Barangay secretary/chair cannot resolve municipality-wide disaster.
+        for actor in (self.secretary, self.chair):
+            self.client.force_authenticate(actor)
+            self.assertEqual(
+                self.client.post(reverse('disaster-resolve', args=[global_disaster.disaster_id]), {}, format='json').status_code,
+                403,
+            )
+
+        # MDRRMO can resolve ANY disaster (including barangay-scoped).
+        self.client.force_authenticate(self.mdrrmo)
+        resp = self.client.post(
+            reverse('disaster-resolve', args=[local_disaster.disaster_id]),
+            {'resolution_note': 'Municipal coordinated closeout.'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.json())
+        local_disaster.refresh_from_db()
+        self.assertEqual(local_disaster.status, 'Resolved')
+        self.assertEqual(local_disaster.resolved_by, self.mdrrmo)
+        audit = AuditLog.objects.filter(
+            user=self.mdrrmo, action=AuditAction.UPDATE, table_affected='disasters', record_id=local_disaster.disaster_id,
+        ).first()
+        self.assertIsNotNone(audit)
+        self.assertIn(UserRole.MDRRMO_OFFICER, audit.record_label)
+
+    def test_reopen_is_mdrrmo_only_clears_resolved_at_and_audits(self):
+        local_disaster = Disaster.objects.create(
+            barangay=self.cambanac, type='Flood', name='Reopenable Flood',
+            status='Resolved', resolved_at=timezone.now(), resolved_by=self.secretary,
+            resolution_note='Initial close.',
+        )
+        for actor in (self.secretary, self.chair, self.kagawad, self.bhw, self.resident, self.other_sec):
+            self.client.force_authenticate(actor)
+            self.assertEqual(
+                self.client.post(reverse('disaster-reopen', args=[local_disaster.disaster_id]), {}, format='json').status_code,
+                403,
+            )
+
+        self.client.force_authenticate(self.mdrrmo)
+        resp = self.client.post(
+            reverse('disaster-reopen', args=[local_disaster.disaster_id]),
+            {'reason': 'Secondary flooding reported.'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.json())
+        local_disaster.refresh_from_db()
+        self.assertEqual(local_disaster.status, 'Ongoing')
+        self.assertIsNone(local_disaster.resolved_at)
+        self.assertIsNone(local_disaster.resolved_by)
+        self.assertIsNotNone(local_disaster.reopened_at)
+        self.assertEqual(local_disaster.reopened_by, self.mdrrmo)
+        audit = AuditLog.objects.filter(
+            user=self.mdrrmo, action=AuditAction.UPDATE, table_affected='disasters', record_id=local_disaster.disaster_id,
+        ).first()
+        self.assertIsNotNone(audit)
+        self.assertIn('Reopened by MDRRMO Officer', audit.record_label)
+        self.assertIn('Secondary flooding reported.', audit.record_label)
+
+    def test_resolve_with_urgent_needs_requires_confirmation_without_note_and_audits(self):
+        local_disaster = Disaster.objects.create(barangay=self.cambanac, type='Flood', name='Urgent Flood', status='Ongoing')
+        SituationReport.objects.create(
+            disaster=local_disaster,
+            barangay=self.cambanac,
+            submitted_by=self.secretary,
+            urgent_needs='Potable water and blankets',
+        )
+
+        self.client.force_authenticate(self.secretary)
+        resolve_url = reverse('disaster-resolve', args=[local_disaster.disaster_id])
+
+        # Rejected without confirmation.
+        rejected = self.client.post(resolve_url, {}, format='json')
+        self.assertEqual(rejected.status_code, 400)
+        self.assertTrue(rejected.json()['requires_confirmation'])
+        self.assertEqual(rejected.json()['barangays_with_urgent_needs'], ['Cambanac'])
+        self.assertNotIn('open_checkins_count', rejected.json())
+
+        # Urgent-needs-only override does not require resolution_note.
+        accepted = self.client.post(resolve_url, {'confirm_urgent_needs': True}, format='json')
+        self.assertEqual(accepted.status_code, 200, accepted.json())
+        self.assertEqual(accepted.json()['barangays_with_urgent_needs'], ['Cambanac'])
+        local_disaster.refresh_from_db()
+        self.assertEqual(local_disaster.status, 'Resolved')
+
+        audit = AuditLog.objects.filter(
+            user=self.secretary, action=AuditAction.UPDATE, table_affected='disasters', record_id=local_disaster.disaster_id,
+        ).first()
+        self.assertIsNotNone(audit)
+        self.assertIn(UserRole.BARANGAY_SECRETARY, audit.record_label)
+        self.assertIn('urgent needs: Cambanac', audit.record_label)
+
+    def test_resolve_with_both_open_checkins_and_urgent_needs_returns_and_audits_both(self):
+        local_disaster = Disaster.objects.create(barangay=self.cambanac, type='Flood', name='Dual Override', status='Ongoing')
+        center = EvacuationCenter.objects.create(
+            barangay=self.cambanac, name='Cambanac School', address='Purok 1',
+            capacity=50, current_occupancy=2, managed_by=self.secretary,
+        )
+        household = Household.objects.create(
+            barangay=self.cambanac, household_number='HH-LC-1', head_of_family='Luz Cruz',
+            purok='Purok 1', total_members=2, encoded_by=self.secretary,
+        )
+        EvacuationRecord.objects.create(
+            disaster=local_disaster, center=center, household=household,
+            people_count=2, entry_status='Checked-in', entered_at=timezone.now(),
+        )
+        SituationReport.objects.create(
+            disaster=local_disaster, barangay=self.cambanac, submitted_by=self.secretary,
+            urgent_needs='Medicine kits',
+        )
+
+        resolve_url = reverse('disaster-resolve', args=[local_disaster.disaster_id])
+        self.client.force_authenticate(self.mdrrmo)
+
+        rejected = self.client.post(resolve_url, {}, format='json')
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.json()['open_checkins_count'], 1)
+        self.assertEqual(rejected.json()['barangays_with_urgent_needs'], ['Cambanac'])
+
+        # Missing confirm_urgent_needs still rejected even when open check-ins confirmed.
+        partial = self.client.post(
+            resolve_url,
+            {'confirm_open_checkins': True, 'resolution_note': 'Closing local operations.'},
+            format='json',
+        )
+        self.assertEqual(partial.status_code, 400)
+
+        accepted = self.client.post(
+            resolve_url,
+            {
+                'confirm_open_checkins': True,
+                'confirm_urgent_needs': True,
+                'resolution_note': 'Handed over to provincial relief team.',
+            },
+            format='json',
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.json())
+        audit = AuditLog.objects.filter(
+            user=self.mdrrmo, action=AuditAction.UPDATE, table_affected='disasters', record_id=local_disaster.disaster_id,
+        ).first()
+        self.assertIsNotNone(audit)
+        self.assertIn('override: 1 open check-ins', audit.record_label)
+        self.assertIn('urgent needs: Cambanac', audit.record_label)
+        self.assertIn(UserRole.MDRRMO_OFFICER, audit.record_label)
+
+    def test_impact_prefill_preserves_null_does_not_mutate_reports_and_finalizes_only_on_save(self):
+        disaster = Disaster.objects.create(
+            barangay=self.cambanac, type='Flood', name='Impact Prefill Flood',
+            status='Resolved', resolved_at=timezone.now(), resolved_by=self.secretary,
+        )
+        older = SituationReport.objects.create(
+            disaster=disaster,
+            barangay=self.cambanac,
+            submitted_by=self.secretary,
+            as_of=timezone.now() - timezone.timedelta(minutes=30),
+            affected_households=10,
+            people_affected=40,
+            people_evacuated=12,
+            injured=0,
+            missing=None,
+            deceased=1,
+        )
+        newer = SituationReport.objects.create(
+            disaster=disaster,
+            barangay=self.cambanac,
+            submitted_by=self.secretary,
+            as_of=timezone.now() - timezone.timedelta(minutes=5),
+            people_evacuated=15,
+            injured=None,
+            missing=None,
+            deceased=None,
+            situation_summary='Final field sweep',
+        )
+
+        # Prefill returns last confirmed values, keeps unconfirmed (missing) as null, does not finalize,
+        # and never creates or modifies SituationReport records.
+        self.client.force_authenticate(self.secretary)
+        prefill_resp = self.client.get(reverse('disaster-impact-prefill', args=[disaster.disaster_id]))
+        self.assertEqual(prefill_resp.status_code, 200, prefill_resp.json())
+        self.assertEqual(prefill_resp.json(), {
+            'affected_households': 10,
+            'people_affected': 40,
+            'people_evacuated': 15,
+            'injured': 0,
+            'missing': None,
+            'deceased': 1,
+            'finalized_by': None,
+            'finalized_at': None,
+        })
+        self.assertFalse(DisasterImpact.objects.filter(disaster=disaster).exists())
+        self.assertEqual(SituationReport.objects.filter(disaster=disaster).count(), 2)
+        older.refresh_from_db()
+        newer.refresh_from_db()
+        self.assertEqual(older.people_affected, 40)
+        self.assertIsNone(newer.people_affected)
+        self.assertIsNone(newer.missing)
+
+        # Unauthorized role still rejected from saving impact.
+        self.client.force_authenticate(self.kagawad)
+        self.assertEqual(
+            self.client.put(reverse('disaster-impact', args=[disaster.disaster_id]), {'people_affected': 40}, format='json').status_code,
+            403,
+        )
+
+        # Explicit save by authorized official sets finalized_by & finalized_at.
+        self.client.force_authenticate(self.secretary)
+        save_resp = self.client.put(
+            reverse('disaster-impact', args=[disaster.disaster_id]),
+            {
+                'affected_households': 10,
+                'people_affected': 40,
+                'people_evacuated': 15,
+                'injured': 0,
+                'deceased': 1,
+                'houses_damaged': 4,
+            },
+            format='json',
+        )
+        self.assertEqual(save_resp.status_code, 200, save_resp.json())
+        impact = DisasterImpact.objects.get(disaster=disaster)
+        self.assertEqual(impact.finalized_by, self.secretary)
+        self.assertIsNotNone(impact.finalized_at)
+        self.assertEqual(save_resp.json()['finalized_by'], str(self.secretary.user_id))
+        self.assertIsNotNone(save_resp.json()['finalized_at'])
+
+        # Post-finalization edit preserves original finalization metadata and audits changed fields.
+        first_finalized_at = impact.finalized_at
+        self.client.force_authenticate(self.mdrrmo)
+        edit_resp = self.client.put(
+            reverse('disaster-impact', args=[disaster.disaster_id]),
+            {
+                'affected_households': 10,
+                'people_affected': 40,
+                'people_evacuated': 15,
+                'injured': 0,
+                'deceased': 1,
+                'houses_damaged': 6,
+                'infrastructure_damage': 'Footbridge damaged',
+            },
+            format='json',
+        )
+        self.assertEqual(edit_resp.status_code, 200, edit_resp.json())
+        impact.refresh_from_db()
+        self.assertEqual(impact.finalized_by, self.secretary)
+        self.assertEqual(impact.finalized_at, first_finalized_at)
+        self.assertEqual(impact.logged_by, self.mdrrmo)
+
+        update_audit = AuditLog.objects.filter(
+            user=self.mdrrmo, action=AuditAction.UPDATE, table_affected='disaster_impacts', record_id=impact.impact_id,
+        ).first()
+        self.assertIsNotNone(update_audit)
+        self.assertIn('houses_damaged', update_audit.record_label)
+        self.assertIn('infrastructure_damage', update_audit.record_label)

@@ -42,15 +42,31 @@ export function listDisasters(params) {
 }
 
 export function createDisaster(data) {
-  return api.post('/disasters/', data)
+  return api.post('/disasters/declare/', data)
+}
+
+export function declareDisaster(data) {
+  return api.post('/disasters/declare/', data)
 }
 
 export function updateDisaster(disasterId, data) {
   return api.patch(`/disasters/${disasterId}/`, data)
 }
 
+export function resolveDisaster(disasterId, data = {}) {
+  return api.post(`/disasters/${disasterId}/resolve/`, data)
+}
+
+export function reopenDisaster(disasterId, data = {}) {
+  return api.post(`/disasters/${disasterId}/reopen/`, data)
+}
+
 export function getDisasterImpact(disasterId) {
   return api.get(`/disasters/${disasterId}/impact/`)
+}
+
+export function getDisasterImpactPrefill(disasterId) {
+  return api.get(`/disasters/${disasterId}/impact-prefill/`)
 }
 
 export function saveDisasterImpact(disasterId, data) {

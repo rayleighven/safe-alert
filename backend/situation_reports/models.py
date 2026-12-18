@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from core.models import Barangay, Disaster
 
@@ -36,7 +37,9 @@ class SituationReport(models.Model):
         on_delete=models.PROTECT,
         related_name='situation_reports_submitted',
     )
+    as_of = models.DateTimeField(default=timezone.now)
     submitted_at = models.DateTimeField(auto_now_add=True)
+    correction_reason = models.TextField(null=True, blank=True)
 
     # Null means the barangay has not confirmed the count; zero means confirmed none.
     affected_households = models.PositiveIntegerField(null=True, blank=True)
@@ -71,15 +74,15 @@ class SituationReport(models.Model):
 
     class Meta:
         db_table = 'situation_reports'
-        ordering = ['-submitted_at']
+        ordering = ['-as_of', '-submitted_at']
         indexes = [
             models.Index(
-                fields=['disaster', 'barangay', '-submitted_at'],
-                name='sitrep_dsb_time_idx',
+                fields=['disaster', 'barangay', '-as_of', '-submitted_at'],
+                name='sitrep_dsb_asof_idx',
             ),
         ]
 
     def __str__(self):
-        return f'{self.barangay.name} situation report ({self.submitted_at:%Y-%m-%d %H:%M})'
+        return f'{self.barangay.name} situation report ({self.as_of:%Y-%m-%d %H:%M})'
 
 

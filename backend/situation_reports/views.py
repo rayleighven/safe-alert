@@ -1,9 +1,7 @@
-from datetime import timedelta
 from uuid import UUID
 
-from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -16,10 +14,7 @@ from core.utils import write_audit_log
 from .models import SituationReport
 from .permissions import SituationReportPermission
 from .serializers import SituationReportSerializer
-from .constants import SITUATION_REPORT_OVERDUE_MINUTES
-
-
-FRESHNESS_LIMIT = timedelta(minutes=SITUATION_REPORT_OVERDUE_MINUTES)
+from .services import summarize_disaster_situation
 
 
 class SituationReportViewSet(
@@ -36,7 +31,7 @@ class SituationReportViewSet(
         user = self.request.user
         queryset = SituationReport.objects.select_related(
             'disaster', 'barangay', 'submitted_by',
-        ).order_by('-submitted_at')
+        ).order_by('-as_of', '-submitted_at', '-report_id')
 
         if user.role != UserRole.MDRRMO_OFFICER:
             queryset = queryset.filter(barangay_id=user.barangay_id)
@@ -48,6 +43,14 @@ class SituationReportViewSet(
             except (TypeError, ValueError, AttributeError):
                 raise ValidationError({'disaster': ['That is not a valid disaster id.']})
             queryset = queryset.filter(disaster_id=disaster_id)
+
+        barangay_id = self.request.query_params.get('barangay')
+        if barangay_id:
+            try:
+                barangay_id = UUID(str(barangay_id))
+            except (TypeError, ValueError, AttributeError):
+                raise ValidationError({'barangay': ['That is not a valid barangay id.']})
+            queryset = queryset.filter(barangay_id=barangay_id)
         return queryset
 
     def create(self, request, *args, **kwargs):
@@ -93,60 +96,29 @@ class SituationReportViewSet(
         if user.role != UserRole.MDRRMO_OFFICER:
             barangays = barangays.filter(barangay_id=user.barangay_id)
 
-        latest_reports = SituationReport.objects.filter(disaster=disaster).select_related(
-            'barangay', 'submitted_by',
-        ).order_by('barangay_id', '-submitted_at').distinct('barangay_id')
-        latest_by_barangay = {report.barangay_id: report for report in latest_reports}
-        now = timezone.now()
-
-        rows = []
-        for barangay in barangays:
-            report = latest_by_barangay.get(barangay.barangay_id)
-            if report is None:
-                age = now - disaster.declared_at
-                age_minutes = max(0, int(age.total_seconds() // 60))
-                rows.append({
-                    'barangay_id': barangay.barangay_id,
-                    'barangay_name': barangay.name,
-                    'latest_report': None,
-                    'freshness': 'Overdue' if age >= FRESHNESS_LIMIT else 'No report',
-                    'age_minutes': age_minutes,
-                })
-                continue
-
-            age = now - report.submitted_at
-            rows.append({
-                'barangay_id': barangay.barangay_id,
-                'barangay_name': barangay.name,
-                'latest_report': SituationReportSerializer(report, context={'request': request}).data,
-                'freshness': 'Overdue' if age >= FRESHNESS_LIMIT else 'Current',
-                'age_minutes': max(0, int(age.total_seconds() // 60)),
+        summary = summarize_disaster_situation(disaster, barangays=barangays)
+        serializer_context = {'request': request}
+        barangay_rows = []
+        for row in summary['barangays']:
+            latest_obj = row['latest_report_obj']
+            barangay_rows.append({
+                'barangay_id': row['barangay_id'],
+                'barangay_name': row['barangay_name'],
+                'latest_report': (
+                    SituationReportSerializer(latest_obj, context=serializer_context).data
+                    if latest_obj is not None
+                    else None
+                ),
+                'freshness': row['freshness'],
+                'age_minutes': row['age_minutes'],
+                'confirmed_counts': row['confirmed_counts'],
+                'flags': row['flags'],
+                'evacuation_comparison': row['evacuation_comparison'],
             })
 
-        report_values = [row['latest_report'] for row in rows if row['latest_report']]
-        count_fields = (
-            'affected_households', 'people_affected', 'people_evacuated',
-            'injured', 'missing', 'deceased',
-        )
-        totals = {
-            field: (sum(item[field] for item in report_values if item[field] is not None)
-                    if any(item[field] is not None for item in report_values) else None)
-            for field in count_fields
-        }
-
         return Response({
-            'disaster': {
-                'disaster_id': disaster.disaster_id,
-                'name': disaster.name,
-                'type': disaster.type,
-                'status': disaster.status,
-                'barangay_id': disaster.barangay_id,
-                'barangay_name': disaster.barangay.name if disaster.barangay else None,
-                'declared_at': disaster.declared_at,
-            },
-            'freshness_limit_minutes': int(FRESHNESS_LIMIT.total_seconds() // 60),
-            'barangays': rows,
-            'totals': totals,
+            'disaster': summary['disaster'],
+            'freshness_limit_minutes': summary['freshness_limit_minutes'],
+            'barangays': barangay_rows,
+            'totals': summary['totals'],
         })
-
-

@@ -29,6 +29,27 @@ const ANNOUNCEMENT_VIEW_ROLES = ALL_ROLES
 const REPORT_VIEW_ROLES = ALL_ROLES
 const SITUATION_REPORT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD, ROLES.MDRRMO]
 const SITUATION_REPORT_SUBMIT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD]
+// Every barangay staff account (and the MDRRMO Officer) reads the disaster
+// records — including the resolved history and its damage logs. Residents do
+// not reach this page.
+const STAFF_ROLES = [
+  ROLES.SECRETARY,
+  ROLES.CHAIRPERSON,
+  ROLES.KAGAWAD,
+  ROLES.HEALTHWORKER,
+  ROLES.MDRRMO,
+]
+const DISASTER_VIEW_ROLES = STAFF_ROLES
+// Declaring an ongoing disaster mirrors the API: Secretary, Chairperson,
+// Kagawad/Tanod and MDRRMO. Healthworkers are read-only.
+const DISASTER_DECLARE_ROLES = [
+  ROLES.SECRETARY,
+  ROLES.CHAIRPERSON,
+  ROLES.KAGAWAD,
+  ROLES.MDRRMO,
+]
+// Resolving a disaster and writing its damage log stay with the roles the API
+// authorizes for those writes.
 const DISASTER_MANAGEMENT_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.MDRRMO]
 const SMS_VIEW_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD, ROLES.MDRRMO]
 const SMS_SEND_ROLES = [ROLES.SECRETARY, ROLES.CHAIRPERSON, ROLES.KAGAWAD]
@@ -71,7 +92,12 @@ export function getPermissions(userOrRole) {
     canViewReports: includesRole(REPORT_VIEW_ROLES, role),
     canViewSituationReports: includesRole(SITUATION_REPORT_ROLES, role),
     canSubmitSituationReports: includesRole(SITUATION_REPORT_SUBMIT_ROLES, role),
+    canViewDisasters: includesRole(DISASTER_VIEW_ROLES, role),
+    canDeclareDisasters: includesRole(DISASTER_DECLARE_ROLES, role),
     canManageDisasters: includesRole(DISASTER_MANAGEMENT_ROLES, role),
+    canResolveDisasters: includesRole(DISASTER_MANAGEMENT_ROLES, role),
+    canReopenDisasters: role === ROLES.MDRRMO,
+    canLogDisasterImpact: includesRole(DISASTER_MANAGEMENT_ROLES, role),
     canViewArchives: isSecretary,
     canManageAccounts: isSecretary,
     canViewAuditLogs: isSecretary,
@@ -93,5 +119,6 @@ export const ROUTE_ROLES = Object.freeze({
   mapManage: BARANGAY_CONTENT_MANAGEMENT_ROLES,
   reportView: REPORT_VIEW_ROLES,
   situationReports: SITUATION_REPORT_ROLES,
+  disasterView: DISASTER_VIEW_ROLES,
   disasterManage: DISASTER_MANAGEMENT_ROLES,
 })

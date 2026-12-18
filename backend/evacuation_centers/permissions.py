@@ -50,16 +50,15 @@ class DisasterPermission(BasePermission):
     Explicit barangay-isolation and global-disaster policy:
     - All authenticated roles: read-only for their own barangay's disasters
       plus municipality-wide (``barangay=None``) disasters (MDRRMO reads all).
-    - MDRRMO Officer: may create, update, and resolve municipality-wide
-      (``barangay=None``) disasters (and update/resolve disasters across the
-      municipality). Cannot hard-delete disasters via the API.
+    - MDRRMO Officer: may declare municipality-wide disasters, update/resolve
+      disasters across the municipality (both barangay-scoped and
+      municipality-wide), and reopen any resolved disaster.
     - Barangay Secretary, BDRRMC Chairperson: may declare new disasters scoped
       to their own barangay, and update/resolve ONLY their own barangay's
-      disasters. They cannot modify or resolve municipality-wide disasters or
-      another barangay's disasters, preventing cross-barangay disruption.
+      disasters. They cannot reopen disasters or modify municipality-wide or
+      another barangay's disasters.
     - Barangay Kagawad/Tanod: may declare a new ongoing disaster scoped to
-      their own barangay while logging a check-in (create only; resolving or
-      editing stays with the Secretary/Chairperson/MDRRMO).
+      their own barangay while logging a check-in (cannot update/resolve/reopen).
     - Barangay Healthworker, Resident: read-only.
     - Hard deletion (DELETE) is disabled for all API users so active or
       historical evacuation records can never be disrupted or orphaned.
@@ -72,7 +71,11 @@ class DisasterPermission(BasePermission):
             return True
         if request.method == 'DELETE':
             return False
-        if request.method == 'POST':
+
+        action = getattr(view, 'action', None)
+        if action == 'reopen':
+            return request.user.role == UserRole.MDRRMO_OFFICER
+        if action in ('declare', 'create') or (action is None and request.method == 'POST'):
             return request.user.role in [
                 UserRole.MDRRMO_OFFICER,
                 UserRole.BARANGAY_SECRETARY,
@@ -90,6 +93,9 @@ class DisasterPermission(BasePermission):
             return True
         if request.method == 'DELETE':
             return False
+        action = getattr(view, 'action', None)
+        if action == 'reopen':
+            return request.user.role == UserRole.MDRRMO_OFFICER
         if request.user.role == UserRole.MDRRMO_OFFICER:
             return True
         if request.user.role in [UserRole.BARANGAY_SECRETARY, UserRole.BDRRMC_CHAIRPERSON]:
