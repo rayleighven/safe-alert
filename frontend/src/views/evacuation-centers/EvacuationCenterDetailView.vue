@@ -26,22 +26,23 @@
     </AppPageHeader>
 
     <div v-if="!isLoading && center" class="space-y-6">
+      <AppAlert v-if="archiveError" tone="danger">{{ archiveError }}</AppAlert>
       <div v-if="center.photo || center.photo_url" class="overflow-hidden rounded-lg border border-line bg-surface">
         <ImageWithFallback :src="center.photo || center.photo_url" :alt="`${center.name} photo`" img-class="h-64 w-full object-cover" fallback-class="h-64 w-full" />
       </div>
 
       <section class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Center facts">
         <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
-          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Capacity</p>
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Capacity (persons)</p>
           <p class="mt-2 text-2xl font-bold leading-none tracking-tight text-ink tabular-nums">{{ center.capacity }}</p>
         </div>
         <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
-          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Current occupancy</p>
+          <p class="text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">Current occupancy (persons)</p>
           <p class="mt-2 text-2xl font-bold leading-none tracking-tight text-ink tabular-nums">{{ center.current_occupancy }}</p>
           <AppProgress
             class="mt-3"
             :value="occupancyPercent"
-            :label="`${center.name}: ${center.current_occupancy} of ${center.capacity} occupied`"
+            :label="`${center.name}: ${center.current_occupancy} of ${center.capacity} persons occupied`"
           />
         </div>
         <div class="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5">
@@ -230,6 +231,7 @@
             <thead class="border-b border-line bg-sunken text-xs font-semibold uppercase tracking-[0.08em] text-ink-faint">
               <tr>
                 <th scope="col" class="px-3 py-3">Household</th>
+                <th scope="col" class="px-3 py-3">Persons</th>
                 <th scope="col" class="px-3 py-3">Disaster</th>
                 <th scope="col" class="px-3 py-3">Status</th>
                 <th scope="col" class="px-3 py-3">Entered</th>
@@ -239,6 +241,7 @@
             <tbody class="divide-y divide-line">
               <tr v-for="record in centerRecords" :key="record.record_id" class="transition-colors hover:bg-sunken">
                 <td class="px-3 py-3.5 font-medium text-ink">{{ record.household_label || householdLabel(record.household) }}</td>
+                <td class="px-3 py-3.5 tabular-nums text-ink-secondary">{{ record.people_count ?? '—' }}</td>
                 <td class="px-3 py-3.5 text-ink-secondary">{{ disasterLabel(record.disaster) }}</td>
                 <td class="px-3 py-3.5">
                   <AppBadge :tone="record.entry_status === 'Checked-in' ? 'ok' : 'neutral'">
@@ -311,6 +314,7 @@ const recordFormError = ref('')
 const isSavingQuick = ref(false)
 const quickUpdateMessage = ref('')
 const quickUpdateSuccess = ref(false)
+const archiveError = ref('')
 
 const role = computed(() => authStore.user?.role)
 const isSecretary = computed(() => role.value === 'Barangay Secretary')
@@ -465,8 +469,14 @@ async function handleArchive() {
     confirmLabel: 'Archive',
   })
   if (!confirmed) return
-  await evacuationCentersApi.archiveCenter(route.params.id)
-  router.push({ name: 'evacuation-centers' })
+  archiveError.value = ''
+  try {
+    await evacuationCentersApi.archiveCenter(route.params.id)
+    router.push({ name: 'evacuation-centers' })
+  } catch (error) {
+    const data = error.response?.data
+    archiveError.value = data?.detail || (data ? Object.values(data).flat().join(' ') : 'Failed to archive center.')
+  }
 }
 
 async function handleKagawadUpdate() {

@@ -2,7 +2,7 @@ import uuid
 
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -136,14 +136,22 @@ class EvacuationCenterViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         """Soft delete — archive instead, consistent with every other module."""
-        center = self.get_object()
-        center.is_archived = True
-        center.archived_at = timezone.now()
-        center.save()
-        write_audit_log(
-            user=request.user, action=AuditAction.ARCHIVE,
-            table_affected='evacuation_centers', record_id=center.center_id, request=request,
-        )
+        with transaction.atomic():
+            center = EvacuationCenter.objects.select_for_update().get(pk=self.get_object().pk)
+            if EvacuationRecord.objects.filter(
+                center=center,
+                entry_status=EntryStatus.CHECKED_IN,
+            ).exists():
+                raise ValidationError({
+                    'detail': 'This evacuation center still has checked-in households. Mark them as departed before archiving.',
+                })
+            center.is_archived = True
+            center.archived_at = timezone.now()
+            center.save()
+            write_audit_log(
+                user=request.user, action=AuditAction.ARCHIVE,
+                table_affected='evacuation_centers', record_id=center.center_id, request=request,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -220,11 +228,25 @@ class DisasterViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        instance = serializer.save()
-        write_audit_log(
-            user=self.request.user, action=AuditAction.UPDATE,
-            table_affected='disasters', record_id=instance.disaster_id, request=self.request,
-        )
+        with transaction.atomic():
+            current = Disaster.objects.select_for_update().get(pk=serializer.instance.pk)
+            serializer.instance = current
+            new_status = serializer.validated_data.get('status', current.status)
+            if (
+                new_status == DisasterStatus.RESOLVED
+                and EvacuationRecord.objects.filter(
+                    disaster=current,
+                    entry_status=EntryStatus.CHECKED_IN,
+                ).exists()
+            ):
+                raise ValidationError({
+                    'status': 'All checked-in households must be marked as departed before resolving this disaster.',
+                })
+            instance = serializer.save()
+            write_audit_log(
+                user=self.request.user, action=AuditAction.UPDATE,
+                table_affected='disasters', record_id=instance.disaster_id, request=self.request,
+            )
 
     def destroy(self, request, *args, **kwargs):
         return Response(
@@ -295,40 +317,64 @@ class EvacuationRecordViewSet(viewsets.ModelViewSet):
             center.save(update_fields=['current_occupancy', 'updated_at'])
 
     def perform_create(self, serializer):
-        with transaction.atomic():
-            center = serializer.validated_data['center']
-            entry_status = serializer.validated_data.get('entry_status', EntryStatus.CHECKED_IN)
-            deltas = {center.center_id: 1} if entry_status == EntryStatus.CHECKED_IN else {}
-            self._apply_occupancy_changes(deltas)
-            instance = serializer.save()
-            write_audit_log(
-                user=self.request.user, action=AuditAction.CREATE,
-                table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
-            )
+        try:
+            with transaction.atomic():
+                center = serializer.validated_data['center']
+                household = serializer.validated_data['household']
+                entry_status = serializer.validated_data.get('entry_status', EntryStatus.CHECKED_IN)
+                people_count = household.total_members
+                deltas = {center.center_id: people_count} if entry_status == EntryStatus.CHECKED_IN else {}
+                self._apply_occupancy_changes(deltas)
+                instance = serializer.save(people_count=people_count)
+                write_audit_log(
+                    user=self.request.user, action=AuditAction.CREATE,
+                    table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
+                )
+        except IntegrityError:
+            raise ValidationError({'household': 'This household is already checked in for this disaster.'})
 
     def perform_update(self, serializer):
-        with transaction.atomic():
-            current = EvacuationRecord.objects.select_for_update().select_related(
-                'center', 'household', 'disaster',
-            ).get(pk=serializer.instance.pk)
-            serializer.instance = current
-            new_center = serializer.validated_data.get('center', current.center)
-            new_status = serializer.validated_data.get('entry_status', current.entry_status)
-            deltas = {}
-            if current.entry_status == EntryStatus.CHECKED_IN:
-                deltas[current.center_id] = deltas.get(current.center_id, 0) - 1
-            if new_status == EntryStatus.CHECKED_IN:
-                deltas[new_center.center_id] = deltas.get(new_center.center_id, 0) + 1
-            self._apply_occupancy_changes(deltas)
-            instance = serializer.save()
-            write_audit_log(
-                user=self.request.user, action=AuditAction.UPDATE,
-                table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
-            )
+        try:
+            with transaction.atomic():
+                current = EvacuationRecord.objects.select_for_update(of=('self',)).select_related(
+                    'center', 'household', 'disaster',
+                ).get(pk=serializer.instance.pk)
+                serializer.instance = current
+                new_center = serializer.validated_data.get('center', current.center)
+                new_status = serializer.validated_data.get('entry_status', current.entry_status)
+                new_household = serializer.validated_data.get('household', current.household)
+                old_count = current.people_count if current.people_count is not None else current.household.total_members
+                if (
+                    current.entry_status == EntryStatus.CHECKED_IN
+                    and new_status == EntryStatus.CHECKED_IN
+                    and new_household.pk == current.household_id
+                ):
+                    new_count = old_count
+                else:
+                    new_count = new_household.total_members
+
+                deltas = {}
+                if current.entry_status == EntryStatus.CHECKED_IN:
+                    deltas[current.center_id] = deltas.get(current.center_id, 0) - old_count
+                if new_status == EntryStatus.CHECKED_IN:
+                    deltas[new_center.center_id] = deltas.get(new_center.center_id, 0) + new_count
+                self._apply_occupancy_changes(deltas)
+                instance = serializer.save(people_count=new_count)
+                write_audit_log(
+                    user=self.request.user, action=AuditAction.UPDATE,
+                    table_affected='evacuation_records', record_id=instance.record_id, request=self.request,
+                )
+        except IntegrityError:
+            raise ValidationError({'household': 'This household is already checked in for this disaster.'})
 
     def destroy(self, request, *args, **kwargs):
         with transaction.atomic():
-            instance = EvacuationRecord.objects.select_for_update().get(pk=self.get_object().pk)
+            instance = (
+                EvacuationRecord.objects.select_for_update(of=('self',))
+                .select_related('household')
+                .get(pk=self.get_object().pk)
+            )
             if instance.entry_status == EntryStatus.CHECKED_IN:
-                self._apply_occupancy_changes({instance.center_id: -1})
+                count = instance.people_count if instance.people_count is not None else instance.household.total_members
+                self._apply_occupancy_changes({instance.center_id: -count})
             return super().destroy(request, *args, **kwargs)

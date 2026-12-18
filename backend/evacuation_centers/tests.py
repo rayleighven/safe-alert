@@ -4,6 +4,7 @@ import uuid
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -12,7 +13,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from core.choices import UserRole, UserStatus
-from core.models import Barangay, Disaster
+from core.models import Barangay, Disaster, DisasterImpact
 from households.models import Household
 
 from .models import EvacuationCenter, EvacuationRecord
@@ -458,6 +459,168 @@ class EvacuationRecordIntegrityTests(TestCase):
         self.center.refresh_from_db()
         self.assertEqual(self.center.current_occupancy, 0)
 
+    def test_person_based_occupancy_uses_total_members_and_keeps_checkin_snapshot(self):
+        self.center.capacity = 5
+        self.center.save(update_fields=['capacity'])
+        family = Household.objects.create(
+            barangay=self.barangay, household_number='HH-EVAC-FAM',
+            head_of_family='Large Family', contact_number='09170000002',
+            address='Test address', purok='Purok 1', total_members=4,
+            encoded_by=self.secretary,
+        )
+
+        created = self.client.post(
+            reverse('evacuation-record-list'),
+            self._payload(household=family),
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201, created.json())
+        self.assertEqual(created.json()['people_count'], 4)
+        self.center.refresh_from_db()
+        self.assertEqual(self.center.current_occupancy, 4)
+
+        # Changing household total_members while checked in must not corrupt departure delta.
+        Household.objects.filter(pk=family.pk).update(total_members=5)
+        departed = self.client.patch(
+            reverse('evacuation-record-detail', args=[created.json()['record_id']]),
+            {'entry_status': 'Departed'},
+            format='json',
+        )
+        self.assertEqual(departed.status_code, 200, departed.json())
+        self.center.refresh_from_db()
+        self.assertEqual(self.center.current_occupancy, 0)
+
+    def test_check_in_rejects_when_household_members_exceed_capacity(self):
+        self.center.capacity = 3
+        self.center.save(update_fields=['capacity'])
+        family = Household.objects.create(
+            barangay=self.barangay, household_number='HH-EVAC-CAP',
+            head_of_family='Oversize Family', contact_number='09170000003',
+            address='Test address', purok='Purok 1', total_members=4,
+            encoded_by=self.secretary,
+        )
+
+        response = self.client.post(
+            reverse('evacuation-record-list'),
+            self._payload(household=family),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('center', response.json())
+        self.center.refresh_from_db()
+        self.assertEqual(self.center.current_occupancy, 0)
+
+    def test_duplicate_active_check_in_is_blocked_in_api_and_database(self):
+        first = self.client.post(reverse('evacuation-record-list'), self._payload(), format='json')
+        self.assertEqual(first.status_code, 201, first.json())
+
+        second = self.client.post(reverse('evacuation-record-list'), self._payload(), format='json')
+        self.assertEqual(second.status_code, 400)
+        self.assertIn('household', second.json())
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            EvacuationRecord.objects.create(
+                disaster=self.disaster,
+                center=self.center,
+                household=self.household,
+                entered_at=timezone.now(),
+            )
+
+        # Once departed, the household may check in again for the same disaster.
+        self.client.patch(
+            reverse('evacuation-record-detail', args=[first.json()['record_id']]),
+            {'entry_status': 'Departed'},
+            format='json',
+        )
+        re_entry = self.client.post(reverse('evacuation-record-list'), self._payload(), format='json')
+        self.assertEqual(re_entry.status_code, 201, re_entry.json())
+
+    def test_can_depart_record_even_when_center_or_household_is_archived(self):
+        created = self.client.post(reverse('evacuation-record-list'), self._payload(), format='json')
+        self.assertEqual(created.status_code, 201, created.json())
+        record_id = created.json()['record_id']
+
+        EvacuationCenter.objects.filter(pk=self.center.pk).update(is_archived=True)
+        Household.objects.filter(pk=self.household.pk).update(is_archived=True)
+
+        # New check-ins on archived center/household are still refused.
+        second_hh = Household.objects.create(
+            barangay=self.barangay, household_number='HH-EVAC-NEW',
+            head_of_family='New Household', contact_number='09170000009',
+            address='Test address', purok='Purok 1', total_members=1,
+            encoded_by=self.secretary,
+        )
+        blocked_new = self.client.post(
+            reverse('evacuation-record-list'),
+            self._payload(household=second_hh),
+            format='json',
+        )
+        self.assertEqual(blocked_new.status_code, 400)
+
+        # Departing the existing open record must succeed and clear occupancy.
+        departed = self.client.patch(
+            reverse('evacuation-record-detail', args=[record_id]),
+            {'entry_status': 'Departed'},
+            format='json',
+        )
+        self.assertEqual(departed.status_code, 200, departed.json())
+        self.center.refresh_from_db()
+        self.assertEqual(self.center.current_occupancy, 0)
+
+    def test_cannot_archive_center_with_checked_in_records_until_departed(self):
+        created = self.client.post(reverse('evacuation-record-list'), self._payload(), format='json')
+        self.assertEqual(created.status_code, 201, created.json())
+
+        blocked = self.client.delete(reverse('evacuation-center-detail', args=[self.center.center_id]))
+        self.assertEqual(blocked.status_code, 400)
+        self.center.refresh_from_db()
+        self.assertFalse(self.center.is_archived)
+
+        self.client.patch(
+            reverse('evacuation-record-detail', args=[created.json()['record_id']]),
+            {'entry_status': 'Departed'},
+            format='json',
+        )
+        allowed = self.client.delete(reverse('evacuation-center-detail', args=[self.center.center_id]))
+        self.assertEqual(allowed.status_code, 204)
+        self.center.refresh_from_db()
+        self.assertTrue(self.center.is_archived)
+
+    def test_cannot_resolve_disaster_with_open_checked_in_records_until_departed(self):
+        local_disaster = Disaster.objects.create(
+            barangay=self.barangay, type='Flood', name='Barangay Flood', status='Ongoing',
+        )
+        created = self.client.post(
+            reverse('evacuation-record-list'),
+            self._payload(disaster=local_disaster),
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201, created.json())
+
+        blocked = self.client.patch(
+            reverse('disaster-detail', args=[local_disaster.disaster_id]),
+            {'status': 'Resolved'},
+            format='json',
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn('status', blocked.json())
+        local_disaster.refresh_from_db()
+        self.assertEqual(local_disaster.status, 'Ongoing')
+
+        self.client.patch(
+            reverse('evacuation-record-detail', args=[created.json()['record_id']]),
+            {'entry_status': 'Departed'},
+            format='json',
+        )
+        resolved = self.client.patch(
+            reverse('disaster-detail', args=[local_disaster.disaster_id]),
+            {'status': 'Resolved'},
+            format='json',
+        )
+        self.assertEqual(resolved.status_code, 200, resolved.json())
+        local_disaster.refresh_from_db()
+        self.assertEqual(local_disaster.status, 'Resolved')
+
 
 class EvacuationCenterPhotoTests(TestCase):
     """A photo uploaded once must stay attached through later edits.
@@ -884,3 +1047,99 @@ class CrossBarangayEvacuationAndDisasterAuthorizationTests(TestCase):
             403,
         )
         self.assertTrue(Disaster.objects.filter(pk=self.global_disaster.disaster_id).exists())
+
+
+class DisasterImpactReadAccessTests(TestCase):
+    """Barangay staff accounts must be able to read a resolved disaster in full,
+    including the damage log submitted for it."""
+
+    def setUp(self):
+        self.poblacion = Barangay.objects.create(
+            name='Poblacion Impact', municipality='Baclayon', province='Bohol', contact_number='09171110011',
+        )
+        self.cambanac = Barangay.objects.create(
+            name='Cambanac Impact', municipality='Baclayon', province='Bohol', contact_number='09171110012',
+        )
+        self.secretary = User.objects.create_user(
+            username='ia_sec', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.poblacion, status=UserStatus.ACTIVE,
+        )
+        self.chair = User.objects.create_user(
+            username='ia_chair', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BDRRMC_CHAIRPERSON, barangay=self.poblacion, status=UserStatus.ACTIVE,
+        )
+        self.kagawad = User.objects.create_user(
+            username='ia_kag', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_KAGAWAD_TANOD, barangay=self.poblacion, status=UserStatus.ACTIVE,
+        )
+        self.healthworker = User.objects.create_user(
+            username='ia_bhw', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_HEALTHWORKER, barangay=self.poblacion, status=UserStatus.ACTIVE,
+        )
+        self.mdrrmo = User.objects.create_user(
+            username='ia_mdrrmo', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.MDRRMO_OFFICER, barangay=None, status=UserStatus.ACTIVE,
+        )
+        self.remote_secretary = User.objects.create_user(
+            username='ia_remote', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.cambanac, status=UserStatus.ACTIVE,
+        )
+
+        self.barangay_disaster = Disaster.objects.create(
+            barangay=self.poblacion, type='Flood', name='Poblacion Flood',
+            status='Resolved', resolved_at=timezone.now(),
+        )
+        self.municipal_disaster = Disaster.objects.create(
+            barangay=None, type='Flood', name='Municipal Flood',
+            status='Resolved', resolved_at=timezone.now(),
+        )
+        self.barangay_impact = DisasterImpact.objects.create(
+            disaster=self.barangay_disaster, logged_by=self.secretary,
+            people_affected=40, deceased=1, infrastructure_damage='Bridge washed out',
+        )
+        self.municipal_impact = DisasterImpact.objects.create(
+            disaster=self.municipal_disaster, logged_by=self.mdrrmo,
+            people_affected=90, houses_destroyed=3,
+        )
+        self.client = APIClient()
+
+    def _url(self, disaster):
+        return reverse('disaster-impact', args=[disaster.disaster_id])
+
+    def test_every_staff_role_reads_the_full_damage_log_of_their_barangay(self):
+        for user in (self.secretary, self.chair, self.kagawad, self.healthworker):
+            with self.subTest(role=user.role):
+                self.client.force_authenticate(user)
+                response = self.client.get(self._url(self.barangay_disaster))
+                self.assertEqual(response.status_code, 200, response.json())
+                self.assertEqual(response.json()['people_affected'], 40)
+                self.assertEqual(response.json()['deceased'], 1)
+                self.assertEqual(response.json()['infrastructure_damage'], 'Bridge washed out')
+                self.assertTrue(response.json()['logged_by_name'])
+
+    def test_barangay_staff_read_a_municipality_wide_damage_log(self):
+        for user in (self.secretary, self.kagawad, self.healthworker, self.mdrrmo):
+            with self.subTest(role=user.role):
+                self.client.force_authenticate(user)
+                response = self.client.get(self._url(self.municipal_disaster))
+                self.assertEqual(response.status_code, 200, response.json())
+                self.assertEqual(response.json()['people_affected'], 90)
+
+    def test_a_disaster_outside_the_requesters_barangay_stays_hidden(self):
+        self.client.force_authenticate(self.remote_secretary)
+        self.assertEqual(self.client.get(self._url(self.barangay_disaster)).status_code, 404)
+
+    def test_read_only_roles_cannot_write_a_damage_log(self):
+        payload = {'people_affected': 55}
+        for user in (self.kagawad, self.healthworker):
+            with self.subTest(role=user.role):
+                self.client.force_authenticate(user)
+                response = self.client.put(self._url(self.barangay_disaster), payload, format='json')
+                self.assertEqual(response.status_code, 403)
+
+    def test_a_secretary_cannot_write_a_municipality_wide_damage_log(self):
+        self.client.force_authenticate(self.secretary)
+        response = self.client.put(self._url(self.municipal_disaster), {'people_affected': 99}, format='json')
+        self.assertEqual(response.status_code, 403)
+        self.municipal_impact.refresh_from_db()
+        self.assertEqual(self.municipal_impact.people_affected, 90)

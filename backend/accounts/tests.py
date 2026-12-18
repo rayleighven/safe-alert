@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from axes.models import AccessAttempt
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -10,7 +11,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from core.choices import UserRole, UserStatus
+from core.choices import AuditAction, UserRole, UserStatus
 from core.models import Barangay
 
 from .models import AuditLog, PasswordResetCode, User
@@ -28,6 +29,7 @@ class LoginLockoutTests(TestCase):
     """Regression coverage for accounts created through UserAdminSerializer."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion',
             municipality='Test Municipality',
@@ -105,6 +107,73 @@ class LoginLockoutTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('access_area', response.json())
 
+    @override_settings(TRUSTED_PROXY_COUNT=0)
+    def test_spoofed_xff_header_cannot_bypass_lockout_without_trusted_proxies(self):
+        for _ in range(3):
+            self.login(self.user.username, 'not-the-password')
+
+        spoofed = self.client.post(
+            self.login_url,
+            {'username': self.user.username, 'password': self.password},
+            REMOTE_ADDR=self.client_ip,
+            HTTP_X_FORWARDED_FOR='203.0.113.77',
+        )
+        self.assertEqual(spoofed.status_code, 403)
+
+    @override_settings(TRUSTED_PROXY_COUNT=1)
+    def test_proxy_mode_uses_rightmost_ip_and_does_not_lock_other_clients(self):
+        proxy_addr = '10.0.0.1'
+        for idx in range(3):
+            # Even with a spoofed leftmost header, the proxy-appended IP is the rightmost entry.
+            self.client.post(
+                self.login_url,
+                {'username': self.user.username, 'password': 'not-the-password'},
+                REMOTE_ADDR=proxy_addr,
+                HTTP_X_FORWARDED_FOR=f'9.9.9.{idx}, 198.51.100.20',
+            )
+
+        attacker_blocked = self.client.post(
+            self.login_url,
+            {'username': self.user.username, 'password': self.password},
+            REMOTE_ADDR=proxy_addr,
+            HTTP_X_FORWARDED_FOR='8.8.8.8, 198.51.100.20',
+        )
+        self.assertEqual(attacker_blocked.status_code, 403)
+
+        # A different user IP behind the same reverse proxy is not locked out.
+        other_client = self.client.post(
+            self.login_url,
+            {'username': self.user.username, 'password': self.password},
+            REMOTE_ADDR=proxy_addr,
+            HTTP_X_FORWARDED_FOR='198.51.100.21',
+        )
+        self.assertEqual(other_client.status_code, 200)
+
+    def test_failed_logins_and_lockouts_are_written_to_audit_log(self):
+        for _ in range(2):
+            self.login(self.user.username, 'not-the-password')
+        self.assertEqual(
+            AuditLog.objects.filter(user=self.user, action=AuditAction.LOGIN_FAILED).count(),
+            2,
+        )
+
+        # 3rd failure triggers axes lockout; 4th hits _is_locked_out.
+        self.login(self.user.username, 'not-the-password')
+        self.login(self.user.username, 'not-the-password')
+        self.assertGreaterEqual(
+            AuditLog.objects.filter(user=self.user, action=AuditAction.LOCKOUT).count(),
+            1,
+        )
+
+        self.login('ghost_unknown_user', 'not-the-password')
+        self.assertTrue(
+            AuditLog.objects.filter(
+                user__isnull=True,
+                action=AuditAction.LOGIN_FAILED,
+                record_label='Unknown user: ghost_unknown_user',
+            ).exists()
+        )
+
 
 class BarangayAccountScopeTests(TestCase):
     def setUp(self):
@@ -180,6 +249,7 @@ class DuplicateEmailValidationTests(TestCase):
     """
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion',
             municipality='Baclayon',
@@ -272,6 +342,7 @@ class DuplicateEmailValidationTests(TestCase):
 
 class GeneratedCredentialDeliveryTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Credential Test Barangay', municipality='Baclayon', province='Bohol', contact_number='09171234561',
         )
@@ -351,6 +422,7 @@ class GeneratedUsernameTests(TestCase):
     """Usernames are generated: residents from the household number, staff from the name."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Username Test Barangay', municipality='Baclayon', province='Bohol', contact_number='09171234563',
         )
@@ -431,6 +503,7 @@ class FirstLoginPasswordChangeTests(TestCase):
     """A generated temporary password can't be used for anything else."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='First Login Barangay', municipality='Baclayon', province='Bohol', contact_number='09171234564',
         )
@@ -641,6 +714,35 @@ class PasswordChangeSecurityTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('confirm_password', response.json())
 
+    def test_password_change_accepts_ten_character_password(self):
+        response = self.client.post(
+            reverse('change-password'),
+            {
+                'current_password': 'Correct-Horse-Battery-Staple-123!',
+                'new_password': 'Ab1!xyZw90',
+                'confirm_password': 'Ab1!xyZw90',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('Ab1!xyZw90'))
+
+    def test_password_change_rejects_password_shorter_than_ten_characters(self):
+        response = self.client.post(
+            reverse('change-password'),
+            {
+                'current_password': 'Correct-Horse-Battery-Staple-123!',
+                'new_password': 'Ab1!xyZw9',
+                'confirm_password': 'Ab1!xyZw9',
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('new_password', response.json())
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('Correct-Horse-Battery-Staple-123!'))
+
 
 class ProfileNameValidationTests(TestCase):
     """First and last name are letters only, and never blank — for every role.
@@ -659,6 +761,7 @@ class ProfileNameValidationTests(TestCase):
     ]
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion',
             municipality='Baclayon',
@@ -773,6 +876,7 @@ class AccountCreationRulesTests(TestCase):
     """Purok is mandatory, new accounts start active, the Secretary stays active."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion', municipality='Baclayon', province='Bohol',
             contact_number='09171234567',
@@ -853,6 +957,7 @@ class ResidentAccountEmailTests(TestCase):
     """A resident's account uses the head of the family's email — never a typed one."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion', municipality='Baclayon', province='Bohol',
             contact_number='09171234567',
@@ -913,6 +1018,7 @@ class AccountContactNumberTests(TestCase):
     """Staff accounts carry the phone number evacuation centers reuse."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion', municipality='Baclayon', province='Bohol',
             contact_number='09171234567',
@@ -1032,6 +1138,7 @@ class UsernameChangeTests(TestCase):
     """A profile may rename itself once every 30 days."""
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion', municipality='Baclayon', province='Bohol',
             contact_number='09171234567',
@@ -1253,6 +1360,7 @@ class AccountListPaginationTests(TestCase):
     RESIDENT_COUNT = 55
 
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion', municipality='Baclayon', province='Bohol',
             contact_number='09171234567',
@@ -1602,6 +1710,7 @@ class SessionLifecycleTests(TestCase):
 
 class HealthworkerPurokAssignmentTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.barangay = Barangay.objects.create(
             name='Poblacion', municipality='Baclayon', province='Bohol',
             contact_number='09171234567',

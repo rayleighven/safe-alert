@@ -117,7 +117,7 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 
 const PAGE_SIZE = 50
-const ACTION_OPTIONS = ['Create', 'Update', 'Archive', 'Restore', 'Login']
+const ACTION_OPTIONS = ['Create', 'Update', 'Archive', 'Restore', 'Login', 'Login Failed', 'Lockout']
 const AREA_OPTIONS = [
   { value: 'users', label: 'User accounts' },
   { value: 'households', label: 'Households' },
@@ -149,9 +149,9 @@ const pageEnd = computed(() => Math.min(page.value * PAGE_SIZE, totalCount.value
 
 function actionTone(action) {
   if (action === 'Create') return 'ok'
-  if (action === 'Archive') return 'danger'
+  if (action === 'Archive' || action === 'Lockout') return 'danger'
   if (action === 'Restore') return 'navy'
-  if (action === 'Update') return 'ochre'
+  if (action === 'Update' || action === 'Login Failed') return 'ochre'
   return 'neutral'
 }
 

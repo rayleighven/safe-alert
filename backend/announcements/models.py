@@ -79,15 +79,23 @@ class SMSNotification(TimeStampedModel, ArchivableModel):
                    'authorization.',
     )
     sent_at = models.DateTimeField(null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, blank=True, null=True)
+    recipient_hash = models.CharField(max_length=64, blank=True, default='')
 
     class Meta:
         db_table = 'sms_notifications'
         constraints = [
             models.CheckConstraint(condition=models.Q(recipient_type__in=RecipientType.values), name='sms_notif_recipient_type_valid'),
             models.CheckConstraint(condition=models.Q(status__in=SMSStatus.values), name='sms_notif_status_valid'),
+            models.UniqueConstraint(
+                fields=['barangay', 'idempotency_key'],
+                condition=models.Q(idempotency_key__isnull=False) & ~models.Q(idempotency_key=''),
+                name='sms_bar_idempotency_uniq',
+            ),
         ]
         indexes = [
             models.Index(fields=['barangay', '-created_at'], name='sms_bar_created_idx'),
+            models.Index(fields=['barangay', 'recipient_hash', '-created_at'], name='sms_bar_reciph_time_idx'),
         ]
 
     def __str__(self):
@@ -100,7 +108,9 @@ class SMSLog(models.Model):
     household = models.ForeignKey(Household, on_delete=models.PROTECT, related_name='sms_logs')
     contact_number = models.CharField(max_length=20)
     delivery_status = models.CharField(max_length=20, choices=DeliveryStatus.choices, default=DeliveryStatus.PENDING)
+    gateway_message_id = models.CharField(max_length=64, blank=True, default='')
     gateway_response = models.TextField(blank=True, null=True)
+    attempt_count = models.PositiveSmallIntegerField(default=0)
     sent_at = models.DateTimeField(null=True, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
@@ -112,6 +122,7 @@ class SMSLog(models.Model):
         ]
         indexes = [
             models.Index(fields=['sms', 'delivery_status'], name='smslog_sms_status_idx'),
+            models.Index(fields=['delivery_status', 'sent_at'], name='smslog_status_sent_idx'),
         ]
 
     def __str__(self):

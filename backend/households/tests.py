@@ -8,6 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import AuditLog, User
@@ -1204,3 +1205,52 @@ class FakeHouseholdBackfillTests(TestCase):
         self.assertEqual(self.real.contact_number, '09170001111')
         self.assertEqual(real_head.email, 'real@example.com')
         self.assertEqual(real_head.contact_number, '09170001111')
+
+
+class HouseholdArchiveEvacuationGuardTests(TestCase):
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.secretary = User.objects.create_user(
+            username='hh_archive_secretary', password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay,
+            status=UserStatus.ACTIVE, assigned_purok='Purok 1',
+        )
+        self.household = Household.objects.create(
+            barangay=self.barangay, household_number='HH-ARC-0001',
+            head_of_family='Checked In Head', contact_number='09170001111',
+            address='Purok 1', purok='Purok 1', total_members=2,
+            encoded_by=self.secretary,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.secretary)
+
+    def test_cannot_archive_household_while_checked_in_until_departed(self):
+        from core.models import Disaster
+        from evacuation_centers.models import EvacuationCenter, EvacuationRecord
+
+        disaster = Disaster.objects.create(barangay=self.barangay, type='Flood', name='Flood', status='Ongoing')
+        center = EvacuationCenter.objects.create(
+            barangay=self.barangay, name='Hall', address='Purok 1',
+            capacity=20, current_occupancy=2, status='Active', managed_by=self.secretary,
+        )
+        record = EvacuationRecord.objects.create(
+            disaster=disaster, center=center, household=self.household,
+            people_count=2, entered_at=timezone.now(),
+        )
+
+        blocked = self.client.delete(reverse('household-detail', args=[self.household.household_id]))
+        self.assertEqual(blocked.status_code, 400)
+        self.household.refresh_from_db()
+        self.assertFalse(self.household.is_archived)
+
+        record.entry_status = 'Departed'
+        record.discharged_at = timezone.now()
+        record.save(update_fields=['entry_status', 'discharged_at'])
+
+        allowed = self.client.delete(reverse('household-detail', args=[self.household.household_id]))
+        self.assertEqual(allowed.status_code, 204)
+        self.household.refresh_from_db()
+        self.assertTrue(self.household.is_archived)

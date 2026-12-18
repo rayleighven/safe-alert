@@ -7,8 +7,8 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
-from core.choices import DeliveryStatus, RecipientType, SMSStatus, UserRole, UserStatus
+from accounts.models import AuditLog, User
+from core.choices import AuditAction, DeliveryStatus, RecipientType, SMSStatus, UserRole, UserStatus
 from core.models import Barangay
 from households.models import Household
 
@@ -313,6 +313,237 @@ class SMSSendingTests(TestCase):
         response = self.client.post(f'/api/sms-notifications/{broadcast.sms_id}/authorize/', {}, format='json')
 
         self.assertEqual(response.status_code, 404)
+
+    def test_sync_queued_live_status_reconciles_via_command_and_endpoint(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {
+                'status': 'Queued',
+                'message_id': '987654',
+                'gateway_response': 'Queued by Semaphore',
+            }
+            response = self._send(self.secretary)
+
+        self.assertEqual(response.status_code, 201, response.json())
+        sms_id = response.json()['sms_id']
+        self.assertEqual(response.json()['status'], SMSStatus.PENDING)
+        log = SMSLog.objects.get(sms_id=sms_id)
+        self.assertEqual(log.gateway_message_id, '987654')
+        self.assertEqual(log.attempt_count, 1)
+
+        with patch('announcements.dispatch.fetch_sms_status') as fetch_status:
+            fetch_status.return_value = {
+                'status': 'Sent',
+                'message_id': '987654',
+                'gateway_response': 'Delivered to carrier',
+            }
+            call_command('reconcile_sms_statuses')
+
+        log.refresh_from_db()
+        self.assertEqual(log.delivery_status, DeliveryStatus.DELIVERED)
+        broadcast = SMSNotification.objects.get(sms_id=sms_id)
+        self.assertEqual(broadcast.status, SMSStatus.SENT)
+        self.assertEqual(broadcast.sent_count, 1)
+
+    def test_reconcile_endpoint_updates_pending_logs_and_audits(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {
+                'status': 'Pending',
+                'message_id': '555111',
+                'gateway_response': 'Pending',
+            }
+            response = self._send(self.secretary)
+
+        sms_id = response.json()['sms_id']
+        self.client.force_authenticate(self.secretary)
+        with patch('announcements.dispatch.fetch_sms_status') as fetch_status:
+            fetch_status.return_value = {
+                'status': 'Sent',
+                'message_id': '555111',
+                'gateway_response': 'Sent',
+            }
+            reconcile_resp = self.client.post(f'/api/sms-notifications/{sms_id}/reconcile/', {}, format='json')
+
+        self.assertEqual(reconcile_resp.status_code, 200, reconcile_resp.json())
+        self.assertEqual(reconcile_resp.json()['status'], SMSStatus.SENT)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                table_affected='sms_notifications',
+                record_id=sms_id,
+                action=AuditAction.UPDATE,
+            ).exists()
+        )
+
+    @override_settings(SMS_MAX_RETRY_ATTEMPTS=2)
+    def test_retry_failed_logs_respects_attempt_cap(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {'status': 'Failed', 'gateway_response': 'Timeout'}
+            response = self._send(self.secretary)
+
+        sms_id = response.json()['sms_id']
+        self.client.force_authenticate(self.secretary)
+
+        # Attempt 2 fails -> hits cap of 2
+        with patch('announcements.views.send_sms') as retry_send:
+            retry_send.return_value = {'status': 'Failed', 'gateway_response': 'Still failing'}
+            second = self.client.post(f'/api/sms-notifications/{sms_id}/retry/', {}, format='json')
+        self.assertEqual(second.status_code, 200, second.json())
+        self.assertEqual(second.json()['failed_count'], 1)
+        self.assertEqual(SMSLog.objects.get(sms_id=sms_id).attempt_count, 2)
+
+        # Attempt 3 is blocked by the cap
+        third = self.client.post(f'/api/sms-notifications/{sms_id}/retry/', {}, format='json')
+        self.assertEqual(third.status_code, 400)
+
+    def test_retry_failed_logs_can_succeed_and_audits(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {'status': 'Failed', 'gateway_response': 'Network error'}
+            response = self._send(self.secretary)
+
+        sms_id = response.json()['sms_id']
+        self.client.force_authenticate(self.secretary)
+        with patch('announcements.views.send_sms') as retry_send:
+            retry_send.return_value = {'status': 'Sent', 'message_id': '333', 'gateway_response': 'Sent'}
+            retried = self.client.post(f'/api/sms-notifications/{sms_id}/retry/', {}, format='json')
+
+        self.assertEqual(retried.status_code, 200, retried.json())
+        self.assertEqual(retried.json()['status'], SMSStatus.SENT)
+        self.assertEqual(retried.json()['sent_count'], 1)
+        self.assertEqual(retried.json()['failed_count'], 0)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                table_affected='sms_notifications',
+                record_id=sms_id,
+                action=AuditAction.UPDATE,
+            ).exists()
+        )
+
+    def test_sync_dispatch_records_partial_outcomes_when_one_recipient_raises(self):
+        second_hh = Household.objects.create(
+            barangay=self.barangay, household_number='HH-SMS-003',
+            head_of_family='Second SMS Household', contact_number='09179998888',
+            address='Test address', purok='Purok 1', total_members=2,
+            encoded_by=self.secretary, evacuation_priority='High',
+        )
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.side_effect = [
+                RuntimeError('unexpected gateway error'),
+                {'status': 'Sent', 'message_id': '444', 'gateway_response': 'Accepted'},
+            ]
+            response = self._send(
+                self.secretary,
+                recipient_type=RecipientType.CUSTOM,
+                household_ids=[str(self.household.household_id), str(second_hh.household_id)],
+            )
+
+        self.assertEqual(response.status_code, 201, response.json())
+        body = response.json()
+        self.assertEqual(body['status'], SMSStatus.PARTIALLY_SENT)
+        self.assertEqual(body['total_recipients'], 2)
+        self.assertEqual(body['sent_count'], 1)
+        self.assertEqual(body['failed_count'], 1)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                table_affected='sms_notifications',
+                record_id=body['sms_id'],
+                action=AuditAction.CREATE,
+            ).exists()
+        )
+
+    @override_settings(SMS_ASYNC=True)
+    def test_async_retry_requeues_failed_logs_for_worker(self):
+        broadcast = SMSNotification.objects.create(
+            barangay=self.barangay,
+            subject='Async retry test',
+            message_body='Retry body',
+            recipient_type=RecipientType.ALL,
+            total_recipients=1,
+            failed_count=1,
+            status=SMSStatus.FAILED,
+            initiated_by=self.secretary,
+        )
+        log = SMSLog.objects.create(
+            sms=broadcast,
+            household=self.household,
+            contact_number='09170000000',
+            delivery_status=DeliveryStatus.FAILED,
+            gateway_response='Previous error',
+            attempt_count=1,
+            sent_at=timezone.now(),
+        )
+
+        self.client.force_authenticate(self.secretary)
+        response = self.client.post(f'/api/sms-notifications/{broadcast.sms_id}/retry/', {}, format='json')
+        self.assertEqual(response.status_code, 202, response.json())
+        log.refresh_from_db()
+        self.assertEqual(log.delivery_status, DeliveryStatus.PENDING)
+        self.assertIsNone(log.sent_at)
+
+        with patch('announcements.dispatch.send_sms') as worker_send:
+            worker_send.return_value = {'status': 'Sent', 'message_id': '777', 'gateway_response': 'Accepted'}
+            call_command('dispatch_sms_queue')
+
+        log.refresh_from_db()
+        self.assertEqual(log.delivery_status, DeliveryStatus.DELIVERED)
+        self.assertEqual(log.attempt_count, 2)
+        broadcast.refresh_from_db()
+        self.assertEqual(broadcast.status, SMSStatus.SENT)
+
+    def test_custom_selection_deduplicates_household_ids_and_shared_phone_numbers(self):
+        duplicate_phone_hh = Household.objects.create(
+            barangay=self.barangay, household_number='HH-SMS-DUP',
+            head_of_family='Shared Phone Household', contact_number='+639170000000',
+            address='Test address', purok='Purok 1', total_members=2,
+            encoded_by=self.secretary, evacuation_priority='High',
+        )
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {'status': 'Sent', 'message_id': '111', 'gateway_response': 'Accepted'}
+            response = self._send(
+                self.secretary,
+                recipient_type=RecipientType.CUSTOM,
+                household_ids=[
+                    str(self.household.household_id),
+                    str(self.household.household_id),
+                    str(duplicate_phone_hh.household_id),
+                ],
+            )
+
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertEqual(response.json()['total_recipients'], 1)
+        send_sms.assert_called_once()
+
+    def test_idempotency_key_returns_existing_broadcast_without_resending(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {'status': 'Sent', 'message_id': '222', 'gateway_response': 'Accepted'}
+            first = self._send(self.secretary, idempotency_key='req-abc-123')
+            second = self._send(self.secretary, idempotency_key='req-abc-123')
+
+        self.assertEqual(first.status_code, 201, first.json())
+        self.assertEqual(second.status_code, 200, second.json())
+        self.assertEqual(first.json()['sms_id'], second.json()['sms_id'])
+        self.assertEqual(SMSNotification.objects.count(), 1)
+        send_sms.assert_called_once()
+
+    def test_recent_duplicate_broadcast_is_blocked(self):
+        with patch('announcements.views.send_sms') as send_sms:
+            send_sms.return_value = {'status': 'Sent', 'message_id': '333', 'gateway_response': 'Accepted'}
+            first = self._send(self.secretary)
+            duplicate = self._send(self.secretary)
+
+        self.assertEqual(first.status_code, 201, first.json())
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(SMSNotification.objects.count(), 1)
+        send_sms.assert_called_once()
+
+    @override_settings(SMS_ASYNC=True)
+    def test_dispatch_pending_logs_claims_rows_once(self):
+        self._send(self.secretary)
+        with patch('announcements.dispatch.send_sms') as worker_send:
+            worker_send.return_value = {'status': 'Sent', 'message_id': '444', 'gateway_response': 'Accepted'}
+            first_run = call_command('dispatch_sms_queue')
+            # Second run must not re-pick already claimed/delivered rows
+            call_command('dispatch_sms_queue')
+
+        self.assertEqual(worker_send.call_count, 1)
 
 
 class BDRRMCAnnouncementPublishingTests(TestCase):

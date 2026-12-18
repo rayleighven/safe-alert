@@ -33,7 +33,7 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label :class="[labelBase, 'mb-1.5']">Capacity</label>
+            <label :class="[labelBase, 'mb-1.5']">Capacity (persons)</label>
             <input
               v-model.number="form.capacity"
               type="number"
@@ -43,7 +43,7 @@
             />
           </div>
           <div>
-            <label :class="[labelBase, 'mb-1.5']">Current Occupancy</label>
+            <label :class="[labelBase, 'mb-1.5']">Current occupancy (persons)</label>
             <input
               v-model.number="form.current_occupancy"
               type="number"

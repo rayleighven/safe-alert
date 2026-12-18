@@ -2,15 +2,29 @@ from functools import lru_cache
 import ipaddress
 from urllib.parse import quote
 
+from django.conf import settings
 import requests
 
 
 def get_client_ip(request):
-    """Extract the client IP address, respecting X-Forwarded-For if present."""
+    """Extract the client IP address using the configured trusted proxy count.
+
+    Ignores X-Forwarded-For unless TRUSTED_PROXY_COUNT > 0 (so direct
+    connections cannot spoof throttle/lockout/audit IPs), and when behind a
+    known number of proxies reads from the rightmost proxy-appended entries,
+    matching DRF's NUM_PROXIES semantics.
+    """
+    if not request:
+        return None
+    remote_addr = request.META.get('REMOTE_ADDR')
+    num_proxies = max(int(getattr(settings, 'TRUSTED_PROXY_COUNT', 0) or 0), 0)
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+    if not num_proxies or not x_forwarded_for:
+        return remote_addr
+    addrs = [addr.strip() for addr in x_forwarded_for.split(',') if addr.strip()]
+    if not addrs:
+        return remote_addr
+    return addrs[-min(num_proxies, len(addrs))]
 
 
 def get_device_info(request):
@@ -134,7 +148,7 @@ def get_audit_record_label(table_affected, record_id):
     return ' · '.join(values)[:255]
 
 
-def write_audit_log(user, action, table_affected=None, record_id=None, request=None):
+def write_audit_log(user, action, table_affected=None, record_id=None, request=None, record_label=None):
     """
     Central helper for writing to AuditLog. Every create/update/archive/
     restore/login action in every module should call this.
@@ -145,12 +159,17 @@ def write_audit_log(user, action, table_affected=None, record_id=None, request=N
     from accounts.models import AuditLog
 
     client_ip = get_client_ip(request) if request else None
+    resolved_label = (
+        record_label[:255]
+        if record_label is not None
+        else get_audit_record_label(table_affected, record_id)
+    )
     AuditLog.objects.create(
         user=user,
         action=action,
         table_affected=table_affected,
         record_id=record_id,
-        record_label=get_audit_record_label(table_affected, record_id),
+        record_label=resolved_label,
         ip_address=client_ip,
         location=get_ip_location(client_ip),
         device_info=get_device_info(request),

@@ -21,7 +21,7 @@ HOUSEHOLD_HEADERS = [
     'Vulnerability Level', 'Prototype CART Leaf Share (%)',
 ]
 HOUSEHOLD_NAME_PUROK_HEADERS = ['Head of Family', 'Purok']
-CENTER_HEADERS = ['Name', 'Status', 'Capacity', 'Occupancy', 'Contact Person', 'Contact Number']
+CENTER_HEADERS = ['Name', 'Status', 'Capacity (Persons)', 'Occupancy (Persons)', 'Contact Person', 'Contact Number']
 
 # A PDF is generated synchronously and held in memory. Cap the row count so a
 # municipality-wide export cannot exhaust a worker; operators narrow the

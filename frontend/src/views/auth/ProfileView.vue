@@ -57,7 +57,7 @@
 
         <AppCard as="section" padding="lg" class="h-fit">
           <h2 class="text-xl font-bold tracking-tight text-ink">Change password</h2>
-          <p class="mt-1 text-sm leading-relaxed text-ink-muted">Choose a secure password with at least 12 characters.</p>
+          <p class="mt-1 text-sm leading-relaxed text-ink-muted">Choose a secure password with at least 10 characters.</p>
           <form class="mt-5 space-y-4" @submit.prevent="handleChangePassword">
             <AppInput v-model="passwordForm.current_password" field-id="profile-current-password" :type="showCurrentPassword ? 'text' : 'password'" label="Current password" autocomplete="current-password" hint="Required to verify your identity before changing your password." required>
               <template #suffix><button type="button" class="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]" :aria-label="showCurrentPassword ? 'Hide current password' : 'Show current password'" @click="showCurrentPassword = !showCurrentPassword"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S5.8 6 12 6s9.5 6 9.5 6-3.3 6-9.5 6S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg></button></template>
@@ -68,7 +68,7 @@
             <div v-if="passwordForm.new_password" class="-mt-2">
               <div class="flex items-center justify-between text-sm"><span class="font-medium text-ink-muted">Password strength</span><span :class="passwordStrength.textClass" class="font-semibold">{{ passwordStrength.label }}</span></div>
               <div class="mt-2 flex gap-1.5" aria-hidden="true"><span v-for="level in 4" :key="level" :class="level <= passwordStrength.score ? passwordStrength.barClass : 'bg-line'" class="h-2 flex-1 rounded-full" /></div>
-              <p class="mt-2 text-sm text-ink-muted">Use 12+ characters with uppercase, lowercase, a number, and a symbol.</p>
+              <p class="mt-2 text-sm text-ink-muted">Use 10+ characters with uppercase, lowercase, a number, and a symbol.</p>
             </div>
             <AppInput v-model="passwordForm.confirm_password" field-id="profile-confirm-password" :type="showNewPassword ? 'text' : 'password'" label="Confirm new password" autocomplete="new-password" required />
             <AppAlert v-if="passwordMessage" :tone="passwordSuccess ? 'ok' : 'danger'" :role="passwordSuccess ? 'status' : 'alert'">{{ passwordMessage }}</AppAlert>
@@ -128,7 +128,7 @@ const initials = computed(() => `${form.first_name?.[0] || ''}${form.last_name?.
 const passwordStrength = computed(() => {
   const password = passwordForm.new_password
   if (!password) return { score: 0, label: '', barClass: '', textClass: '' }
-  const checks = [password.length >= 12, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)]
+  const checks = [password.length >= 10, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)]
   const score = checks.filter(Boolean).length <= 1 ? 1 : checks.filter(Boolean).length <= 2 ? 2 : checks.filter(Boolean).length <= 3 ? 3 : 4
   const levels = [
     { label: 'Weak', barClass: 'bg-danger', textClass: 'text-danger' },

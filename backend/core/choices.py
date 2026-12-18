@@ -119,3 +119,5 @@ class AuditAction(models.TextChoices):
     ARCHIVE = 'Archive', 'Archive'
     RESTORE = 'Restore', 'Restore'
     LOGIN = 'Login', 'Login'
+    LOGIN_FAILED = 'Login Failed', 'Login Failed'
+    LOCKOUT = 'Lockout', 'Lockout'

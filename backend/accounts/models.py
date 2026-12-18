@@ -135,7 +135,7 @@ class AuditLog(models.Model):
     app dependency (core -> accounts -> core).
     """
     audit_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name='audit_logs')
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name='audit_logs', null=True, blank=True)
     action = models.CharField(max_length=20, choices=AuditAction.choices)
     table_affected = models.CharField(max_length=100, blank=True, null=True)
     record_id = models.UUIDField(null=True, blank=True)
@@ -157,4 +157,4 @@ class AuditLog(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.user} - {self.action} @ {self.performed_at}"
+        return f"{self.user or 'Unknown'} - {self.action} @ {self.performed_at}"

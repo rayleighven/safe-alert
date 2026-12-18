@@ -72,6 +72,8 @@ class SMSNotificationPermission(BasePermission):
         if request.method in SAFE_METHODS:
             return True
 
-        # POST is the only write method this viewset exposes, and it always
-        # creates (and immediately sends) one broadcast.
-        return request.user.role in SMS_SENDER_ROLES and getattr(view, 'action', None) == 'create'
+        # POST is only allowed for sending or retrying/reconciling a broadcast.
+        return (
+            request.user.role in SMS_SENDER_ROLES
+            and getattr(view, 'action', None) in {'create', 'retry', 'reconcile'}
+        )

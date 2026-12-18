@@ -149,6 +149,16 @@ class DisasterSerializer(StrictModelSerializer):
 
         new_status = attrs.get('status', getattr(self.instance, 'status', DisasterStatus.ONGOING))
         if new_status == DisasterStatus.RESOLVED:
+            if (
+                self.instance is not None
+                and EvacuationRecord.objects.filter(
+                    disaster=self.instance,
+                    entry_status=EntryStatus.CHECKED_IN,
+                ).exists()
+            ):
+                raise serializers.ValidationError({
+                    'status': 'All checked-in households must be marked as departed before resolving this disaster.',
+                })
             attrs.setdefault('resolved_at', getattr(self.instance, 'resolved_at', None) or timezone.now())
         elif 'status' in attrs and new_status == DisasterStatus.ONGOING:
             attrs['resolved_at'] = None
@@ -195,18 +205,27 @@ class DisasterImpactSerializer(StrictModelSerializer):
 
 class EvacuationRecordSerializer(StrictModelSerializer):
     household_label = serializers.SerializerMethodField()
+    people_count = serializers.SerializerMethodField()
 
     class Meta:
         model = EvacuationRecord
         fields = [
             'record_id', 'disaster', 'center', 'household', 'household_label',
-            'entry_status', 'entered_at',
+            'people_count', 'entry_status', 'entered_at',
             'has_water', 'has_electricity', 'has_medical', 'has_food', 'discharged_at',
         ]
-        read_only_fields = ['record_id', 'household_label']
+        read_only_fields = ['record_id', 'household_label', 'people_count']
+        # Partial UniqueConstraint (only while Checked-in) is enforced in validate()
+        # and at the DB level; DRF's auto-generated validator ignores condition=.
+        validators = []
 
     def get_household_label(self, obj):
         return f'{obj.household.household_number} - {obj.household.head_of_family}'
+
+    def get_people_count(self, obj):
+        if obj.people_count is not None:
+            return obj.people_count
+        return obj.household.total_members if obj.household_id else 0
 
     def validate(self, attrs):
         center = attrs.get('center', getattr(self.instance, 'center', None))
@@ -219,12 +238,18 @@ class EvacuationRecordSerializer(StrictModelSerializer):
         request = self.context.get('request')
         user = getattr(request, 'user', None) if request else None
 
-        if center and center.is_archived:
+        was_checked_in = self.instance and self.instance.entry_status == EntryStatus.CHECKED_IN
+        is_checking_in = entry_status == EntryStatus.CHECKED_IN and not was_checked_in
+        is_new_check_in = self.instance is None and entry_status == EntryStatus.CHECKED_IN
+        center_changed = self.instance is None or (center and center.pk != self.instance.center_id)
+        household_changed = self.instance is None or (household and household.pk != self.instance.household_id)
+
+        if center and center.is_archived and (is_new_check_in or is_checking_in or center_changed):
             raise serializers.ValidationError({
                 'center': 'Archived evacuation centers cannot be used for evacuation records.',
             })
 
-        if household and household.is_archived:
+        if household and household.is_archived and (is_new_check_in or is_checking_in or household_changed):
             raise serializers.ValidationError({
                 'household': 'Archived households cannot be used for evacuation records.',
             })
@@ -255,13 +280,23 @@ class EvacuationRecordSerializer(StrictModelSerializer):
                     'disaster': 'You cannot use a disaster scoped to another barangay.'
                 })
 
-        was_checked_in = self.instance and self.instance.entry_status == EntryStatus.CHECKED_IN
-        is_checking_in = entry_status == EntryStatus.CHECKED_IN and not was_checked_in
-        is_new_check_in = self.instance is None and entry_status == EntryStatus.CHECKED_IN
         if (is_checking_in or is_new_check_in) and disaster and disaster.status != DisasterStatus.ONGOING:
             raise serializers.ValidationError({
                 'disaster': 'Households can only check in during an ongoing disaster.'
             })
+
+        if entry_status == EntryStatus.CHECKED_IN and household and disaster:
+            duplicate = EvacuationRecord.objects.filter(
+                household=household,
+                disaster=disaster,
+                entry_status=EntryStatus.CHECKED_IN,
+            )
+            if self.instance is not None:
+                duplicate = duplicate.exclude(pk=self.instance.pk)
+            if duplicate.exists():
+                raise serializers.ValidationError({
+                    'household': 'This household is already checked in for this disaster.',
+                })
 
         if entry_status == EntryStatus.DEPARTED:
             attrs.setdefault('discharged_at', timezone.now())

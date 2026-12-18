@@ -35,7 +35,7 @@ SEMAPHORE_MESSAGES_ENDPOINT = 'https://api.semaphore.co/api/v4/messages'
 def send_sms(recipient_number, message):
     """
     Sends a single SMS. Returns a dict:
-      {'status': ..., 'recipient': ..., 'message': ..., 'gateway_response': ...}
+      {'status': ..., 'recipient': ..., 'message': ..., 'message_id': ..., 'gateway_response': ...}
 
     'status' is one of Semaphore's own values (Queued/Pending/Sent/Failed/
     Refunded) when live, or the literal string 'Simulated' in dry-run mode —
@@ -53,6 +53,7 @@ def send_sms(recipient_number, message):
             'status': 'Simulated',
             'recipient': recipient_number,
             'message': message,
+            'message_id': '',
             'gateway_response': (
                 f'DRY RUN — no request sent to Semaphore. Would have POSTed to '
                 f'{SEMAPHORE_MESSAGES_ENDPOINT} at {timestamp}.'
@@ -66,6 +67,7 @@ def send_sms(recipient_number, message):
             'status': 'Failed',
             'recipient': recipient_number,
             'message': message,
+            'message_id': '',
             'gateway_response': 'SEMAPHORE_API_KEY is not configured in .env.',
         }
 
@@ -84,18 +86,62 @@ def send_sms(recipient_number, message):
         response.raise_for_status()
         data = response.json()
         # Semaphore always returns a JSON array, even for a single recipient.
-        result = data[0] if isinstance(data, list) and data else {}
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            result = data[0]
+        elif isinstance(data, dict):
+            result = data
+        else:
+            result = {}
+        raw_message_id = result.get('message_id')
         return {
             'status': result.get('status', 'Pending'),
             'recipient': result.get('recipient', recipient_number),
             'message': result.get('message', message),
+            'message_id': str(raw_message_id) if raw_message_id is not None else '',
             'gateway_response': str(result),
         }
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError, TypeError) as exc:
         logger.exception("Semaphore SMS send failed for %s", recipient_number)
         return {
             'status': 'Failed',
             'recipient': recipient_number,
             'message': message,
+            'message_id': '',
             'gateway_response': str(exc),
         }
+
+
+def fetch_sms_status(message_id):
+    """Fetch the latest status for a Semaphore message ID, or None if unavailable."""
+    if not message_id or getattr(settings, 'SMS_DRY_RUN', True):
+        return None
+
+    api_key = getattr(settings, 'SEMAPHORE_API_KEY', '')
+    if not api_key:
+        return None
+
+    try:
+        response = requests.get(
+            f'{SEMAPHORE_MESSAGES_ENDPOINT}/{message_id}',
+            params={'apikey': api_key},
+            timeout=10,
+        )
+        response.raise_for_status()
+        data = response.json()
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            result = data[0]
+        elif isinstance(data, dict):
+            result = data
+        else:
+            return None
+        raw_status = result.get('status')
+        if not raw_status:
+            return None
+        return {
+            'status': raw_status,
+            'message_id': str(result.get('message_id') or message_id),
+            'gateway_response': str(result),
+        }
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        logger.warning("Semaphore status check failed for message %s: %s", message_id, exc)
+        return None

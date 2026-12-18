@@ -103,7 +103,7 @@ else:
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 12}},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 10}},
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
@@ -145,8 +145,10 @@ CSRF_TRUSTED_ORIGINS = [
 
 # Browser and transport protections. SSL redirect/HSTS are deliberately
 # disabled for local HTTP development but enabled by default in production.
+BEHIND_HTTPS_PROXY = config('DJANGO_BEHIND_HTTPS_PROXY', default=False, cast=bool)
+TRUSTED_PROXY_COUNT = max(config('DJANGO_NUM_PROXIES', default=1 if BEHIND_HTTPS_PROXY else 0, cast=int), 0)
 SECURE_SSL_REDIRECT = config('DJANGO_SECURE_SSL_REDIRECT', default=not DEBUG, cast=bool)
-if config('DJANGO_BEHIND_HTTPS_PROXY', default=False, cast=bool):
+if BEHIND_HTTPS_PROXY:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_HSTS_SECONDS = 31_536_000 if SECURE_SSL_REDIRECT else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = config(
@@ -197,6 +199,7 @@ REST_FRAMEWORK = {
         'password_reset_request': '5/hour',
         'password_reset_confirm': '10/hour',
     },
+    'NUM_PROXIES': TRUSTED_PROXY_COUNT,
 }
 
 SIMPLE_JWT = {
@@ -226,6 +229,8 @@ AXES_FAILURE_LIMIT = 3
 AXES_COOLOFF_TIME = timedelta(minutes=1)
 AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
 AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
+AXES_RESET_ON_SUCCESS = True
+AXES_CLIENT_IP_CALLABLE = 'core.utils.get_client_ip'
 
 # Do not leak passwords, access tokens, or API keys in Django error emails.
 DEFAULT_EXCEPTION_REPORTER_FILTER = 'django.views.debug.SafeExceptionReporterFilter'

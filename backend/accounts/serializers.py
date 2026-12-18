@@ -561,6 +561,8 @@ class AuditLogSerializer(serializers.ModelSerializer):
         ]
 
     def get_user_name(self, obj):
+        if not obj.user:
+            return 'Unknown user'
         return obj.user.get_full_name() or obj.user.username
 
     def get_ip_address(self, obj):

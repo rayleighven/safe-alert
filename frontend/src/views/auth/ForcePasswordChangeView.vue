@@ -32,7 +32,7 @@
           <div class="mt-2 flex gap-1.5" aria-hidden="true">
             <span v-for="level in 4" :key="level" :class="level <= passwordStrength.score ? passwordStrength.barClass : 'bg-line'" class="h-2 flex-1 rounded-full" />
           </div>
-          <p class="mt-2 text-sm text-ink-muted">Use 12+ characters with uppercase, lowercase, a number, and a symbol.</p>
+          <p class="mt-2 text-sm text-ink-muted">Use 10+ characters with uppercase, lowercase, a number, and a symbol.</p>
         </div>
         <AppInput v-model="form.confirm_password" field-id="confirm-password" :type="showPasswords ? 'text' : 'password'" label="Confirm new password" autocomplete="new-password" required />
 
@@ -71,7 +71,7 @@ const successMessage = ref('')
 const passwordStrength = computed(() => {
   const password = form.new_password
   if (!password) return { score: 0, label: '', barClass: '', textClass: '' }
-  const checks = [password.length >= 12, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)]
+  const checks = [password.length >= 10, /[a-z]/.test(password), /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)]
   const passed = checks.filter(Boolean).length
   const score = passed <= 1 ? 1 : passed <= 2 ? 2 : passed <= 3 ? 3 : 4
   const levels = [

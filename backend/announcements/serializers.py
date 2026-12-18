@@ -99,7 +99,8 @@ class SMSLogSerializer(StrictModelSerializer):
         model = SMSLog
         fields = [
             'log_id', 'sms', 'household', 'contact_number', 'delivery_status',
-            'gateway_response', 'sent_at', 'is_archived', 'archived_at',
+            'gateway_message_id', 'gateway_response', 'attempt_count', 'sent_at',
+            'is_archived', 'archived_at',
         ]
         read_only_fields = fields  # entirely system-generated when the broadcast is sent
 
@@ -114,6 +115,9 @@ class SMSNotificationListSerializer(StrictModelSerializer):
     household_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False, write_only=True,
     )
+    idempotency_key = serializers.CharField(
+        max_length=64, required=False, allow_blank=True, allow_null=True, write_only=True,
+    )
     sent_by = serializers.SerializerMethodField()
 
     class Meta:
@@ -122,7 +126,7 @@ class SMSNotificationListSerializer(StrictModelSerializer):
             'sms_id', 'barangay', 'subject', 'message_body', 'recipient_type',
             'total_recipients', 'sent_count', 'failed_count', 'status',
             'initiated_by', 'sent_by', 'sent_at', 'created_at', 'is_archived',
-            'archived_at', 'household_ids',
+            'archived_at', 'household_ids', 'idempotency_key',
         ]
         read_only_fields = [
             'sms_id', 'barangay', 'total_recipients', 'sent_count', 'failed_count',

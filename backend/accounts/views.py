@@ -94,29 +94,50 @@ class LoginView(TokenObtainPairView):
     throttle_scope = 'login'
 
     def post(self, request, *args, **kwargs):
-        username = request.data.get('username')
+        username = (request.data.get('username') or '').strip()
         ip_address = get_client_ip(request)
+        target_user = User.objects.filter(username=username).first() if username else None
 
         if _is_locked_out(username, ip_address):
+            write_audit_log(
+                user=target_user,
+                action=AuditAction.LOCKOUT,
+                table_affected='users',
+                record_id=target_user.user_id if target_user else None,
+                request=request,
+                record_label=None if target_user else (f'Unknown user: {username}' if username else ''),
+            )
             return Response(
                 {'detail': 'Maximum attempts tried. Try again in 1 minute.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        response = super().post(request, *args, **kwargs)
+        try:
+            response = super().post(request, *args, **kwargs)
+        except Exception:
+            audit_action = (
+                AuditAction.LOCKOUT
+                if _is_locked_out(username, ip_address)
+                else AuditAction.LOGIN_FAILED
+            )
+            write_audit_log(
+                user=target_user,
+                action=audit_action,
+                table_affected='users',
+                record_id=target_user.user_id if target_user else None,
+                request=request,
+                record_label=None if target_user else (f'Unknown user: {username}' if username else ''),
+            )
+            raise
 
-        if response.status_code == 200:
-            try:
-                user = User.objects.get(username=username)
-                write_audit_log(
-                    user=user,
-                    action=AuditAction.LOGIN,
-                    table_affected='users',
-                    record_id=user.user_id,
-                    request=request,
-                )
-            except User.DoesNotExist:
-                pass
+        if response.status_code == 200 and target_user:
+            write_audit_log(
+                user=target_user,
+                action=AuditAction.LOGIN,
+                table_affected='users',
+                record_id=target_user.user_id,
+                request=request,
+            )
 
         return response
 

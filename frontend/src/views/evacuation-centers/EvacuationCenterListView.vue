@@ -115,7 +115,7 @@
             <!-- Occupancy -->
             <div class="mt-auto border-t border-line pt-4">
               <div class="flex items-baseline justify-between gap-3 text-sm">
-                <span class="font-medium text-ink-secondary">Occupancy</span>
+                <span class="font-medium text-ink-secondary">Occupancy (persons)</span>
                 <span class="font-semibold text-ink tabular-nums">
                   {{ center.current_occupancy }}
                   <span class="font-normal text-ink-faint">/</span>
@@ -126,7 +126,7 @@
               <AppProgress
                 class="mt-2.5"
                 :value="occupancyPercent(center)"
-                :label="`${center.name}: ${center.current_occupancy} of ${center.capacity} occupied`"
+                :label="`${center.name}: ${center.current_occupancy} of ${center.capacity} persons occupied`"
               />
             </div>
           </div>

@@ -42,3 +42,11 @@ export function getSmsNotification(smsId) {
 export function sendSmsNotification(data) {
   return api.post('/sms-notifications/', data)
 }
+
+export function retrySmsNotification(smsId) {
+  return api.post(`/sms-notifications/${smsId}/retry/`)
+}
+
+export function reconcileSmsNotification(smsId) {
+  return api.post(`/sms-notifications/${smsId}/reconcile/`)
+}

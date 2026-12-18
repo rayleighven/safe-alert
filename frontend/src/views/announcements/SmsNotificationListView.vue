@@ -154,13 +154,39 @@
           {{ n.message_body }}
         </p>
 
-        <!-- Sent Counts Summary -->
-        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium tabular-nums text-ink-muted">
-          <span class="text-ok font-bold">{{ n.sent_count }} delivered</span>
-          <span>·</span>
-          <span class="text-danger font-bold">{{ n.failed_count }} failed</span>
-          <span>·</span>
-          <span>{{ n.total_recipients }} total recipients</span>
+        <!-- Sent Counts Summary & Recovery Actions -->
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium tabular-nums text-ink-muted">
+            <span class="text-ok font-bold">{{ n.sent_count }} delivered</span>
+            <span>·</span>
+            <span class="text-danger font-bold">{{ n.failed_count }} failed</span>
+            <span>·</span>
+            <span>{{ n.total_recipients }} total recipients</span>
+          </div>
+          <div v-if="canSendSms" class="flex flex-wrap items-center gap-2">
+            <AppButton
+              v-if="n.status === 'Pending' || n.status === 'Partially Sent'"
+              type="button"
+              size="sm"
+              variant="secondary"
+              :loading="busySmsAction[n.sms_id] === 'reconcile'"
+              :disabled="!!busySmsAction[n.sms_id]"
+              @click="handleReconcile(n)"
+            >
+              Refresh Status
+            </AppButton>
+            <AppButton
+              v-if="n.failed_count > 0"
+              type="button"
+              size="sm"
+              variant="secondary"
+              :loading="busySmsAction[n.sms_id] === 'retry'"
+              :disabled="!!busySmsAction[n.sms_id]"
+              @click="handleRetry(n)"
+            >
+              Retry Failed
+            </AppButton>
+          </div>
         </div>
 
         <!-- Delivery Log Drawer/Accordion (logs load on demand from the detail endpoint) -->
@@ -206,7 +232,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as announcementsApi from '@/services/announcementsApi'
@@ -237,6 +263,7 @@ const actionMessage = ref('')
 const actionSuccess = ref(false)
 const householdFilter = ref('')
 const expandedLogs = reactive({})
+const busySmsAction = reactive({})
 
 const permissions = computed(() => getPermissions(authStore.user))
 const canSendSms = computed(() => permissions.value.canSendSms)
@@ -250,6 +277,21 @@ const subjectOptions = [
 ]
 const selectedSubject = ref('')
 const form = reactive({ subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
+const pendingIdempotencyKey = ref('')
+
+function resetIdempotencyKey() {
+  pendingIdempotencyKey.value = (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+watch(
+  () => [form.subject, form.message_body, form.recipient_type, form.household_ids],
+  () => {
+    if (showForm.value) resetIdempotencyKey()
+  },
+  { deep: true },
+)
 
 const filteredHouseholds = computed(() => {
   const term = householdFilter.value.trim().toLowerCase()
@@ -291,6 +333,57 @@ async function toggleLogs(smsId) {
 function toggleForm() {
   showForm.value = !showForm.value
   formError.value = ''
+  if (showForm.value && !pendingIdempotencyKey.value) {
+    resetIdempotencyKey()
+  }
+}
+
+async function handleRetry(notification) {
+  const confirmed = await confirmAction({
+    title: 'Retry failed recipients?',
+    message: 'Only failed recipients under the retry attempt limit will be resent.',
+    confirmLabel: 'Retry failed',
+  })
+  if (!confirmed) return
+  busySmsAction[notification.sms_id] = 'retry'
+  actionMessage.value = ''
+  try {
+    const { data } = await announcementsApi.retrySmsNotification(notification.sms_id)
+    const idx = notifications.value.findIndex((item) => item.sms_id === notification.sms_id)
+    if (idx !== -1) notifications.value[idx] = data
+    actionSuccess.value = true
+    actionMessage.value = data.status === 'Pending' && !data.sent_count
+      ? 'Failed recipients have been re-queued for background delivery.'
+      : `Retry complete — ${data.sent_count} delivered, ${data.failed_count} failed.`
+  } catch (error) {
+    const data = error.response?.data
+    actionSuccess.value = false
+    actionMessage.value = data
+      ? Object.values(data).flat().join(' ')
+      : 'Could not retry failed recipients right now.'
+  } finally {
+    delete busySmsAction[notification.sms_id]
+  }
+}
+
+async function handleReconcile(notification) {
+  busySmsAction[notification.sms_id] = 'reconcile'
+  actionMessage.value = ''
+  try {
+    const { data } = await announcementsApi.reconcileSmsNotification(notification.sms_id)
+    const idx = notifications.value.findIndex((item) => item.sms_id === notification.sms_id)
+    if (idx !== -1) notifications.value[idx] = data
+    actionSuccess.value = true
+    actionMessage.value = `Status refreshed — ${data.sent_count} delivered, ${data.failed_count} failed.`
+  } catch (error) {
+    const data = error.response?.data
+    actionSuccess.value = false
+    actionMessage.value = data
+      ? Object.values(data).flat().join(' ')
+      : 'Could not refresh delivery statuses right now.'
+  } finally {
+    delete busySmsAction[notification.sms_id]
+  }
 }
 
 async function loadData() {
@@ -332,6 +425,7 @@ async function handleSend() {
       subject: form.subject,
       message_body: form.message_body,
       recipient_type: form.recipient_type,
+      idempotency_key: pendingIdempotencyKey.value || undefined,
     }
     if (form.recipient_type === 'Custom') payload.household_ids = form.household_ids
 
@@ -339,6 +433,7 @@ async function handleSend() {
     Object.assign(form, { subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
     selectedSubject.value = ''
     householdFilter.value = ''
+    pendingIdempotencyKey.value = ''
     showForm.value = false
     await loadData()
     actionSuccess.value = true

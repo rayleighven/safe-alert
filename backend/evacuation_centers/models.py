@@ -69,6 +69,11 @@ class EvacuationRecord(models.Model):
     disaster = models.ForeignKey(Disaster, on_delete=models.PROTECT, related_name='evacuation_records')
     center = models.ForeignKey(EvacuationCenter, on_delete=models.PROTECT, related_name='evacuation_records')
     household = models.ForeignKey(Household, on_delete=models.PROTECT, related_name='evacuation_records')
+    people_count = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Household member count recorded at check-in for person-based occupancy.',
+    )
     entry_status = models.CharField(max_length=20, choices=EntryStatus.choices, default=EntryStatus.CHECKED_IN)
     entered_at = models.DateTimeField()
     has_water = models.BooleanField(default=False)
@@ -81,6 +86,11 @@ class EvacuationRecord(models.Model):
         db_table = 'evacuation_records'
         constraints = [
             models.CheckConstraint(condition=models.Q(entry_status__in=EntryStatus.values), name='evac_records_entry_status_valid'),
+            models.UniqueConstraint(
+                fields=['household', 'disaster'],
+                condition=models.Q(entry_status=EntryStatus.CHECKED_IN),
+                name='evac_rec_active_hh_dis_uniq',
+            ),
         ]
         indexes = [
             models.Index(fields=['center', 'entry_status', '-entered_at'], name='rec_center_stat_time_idx'),

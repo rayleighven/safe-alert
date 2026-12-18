@@ -1,5 +1,6 @@
 <template>
   <div class="space-y-6 pb-6">
+    <AppAlert v-if="archiveError" tone="danger">{{ archiveError }}</AppAlert>
     <AppPageHeader
       v-if="!isLoading && household"
       :title="household.household_number"
@@ -701,6 +702,7 @@ import * as householdsApi from '@/services/householdsApi'
 import * as authApi from '@/services/authApi'
 import { calculateAge } from '@/services/age'
 import { confirmAction } from '@/services/confirm'
+import AppAlert from '@/components/ui/AppAlert.vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppModal from '@/components/ui/AppModal.vue'
@@ -733,6 +735,7 @@ const isSavingResident = ref(false)
 const residentFormError = ref('')
 const residentCredentials = ref(null)
 const credentialsCopyMessage = ref('')
+const archiveError = ref('')
 
 const memberForm = reactive({
   full_name: '',
@@ -1037,8 +1040,14 @@ async function handleArchive() {
     confirmLabel: 'Archive household',
   })
   if (!confirmed) return
-  await householdsApi.archiveHousehold(route.params.id)
-  router.push({ name: 'households' })
+  archiveError.value = ''
+  try {
+    await householdsApi.archiveHousehold(route.params.id)
+    router.push({ name: 'households' })
+  } catch (error) {
+    const data = error.response?.data
+    archiveError.value = data?.detail || (data ? Object.values(data).flat().join(' ') : 'Failed to archive household.')
+  }
 }
 
 // The head's email is captured at registration; show it instead of asking the

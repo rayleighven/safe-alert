@@ -1,4 +1,9 @@
+from datetime import timedelta
+import hashlib
+import re
+
 from django.conf import settings
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,7 +17,14 @@ from core.utils import write_audit_log
 from accounts.permissions import IsBarangaySecretary
 from households.models import Household
 
-from .dispatch import SEMAPHORE_STATUS_MAP, broadcast_status
+from .dispatch import (
+    SEMAPHORE_STATUS_MAP,
+    broadcast_status,
+    map_semaphore_status,
+    recalculate_broadcast,
+    reconcile_pending_logs,
+    retry_failed_logs,
+)
 from .models import Announcement, SMSLog, SMSNotification
 from .permissions import AnnouncementPermission, SMSNotificationPermission
 from .serializers import (
@@ -129,6 +141,21 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _normalize_phone_key(number):
+    """Canonical phone key so formatting variants (+63 vs 09, spaces/dashes) deduplicate."""
+    compact = re.sub(r'[\s\-()]', '', (number or '').strip())
+    if compact.startswith('+63') and len(compact) == 13:
+        return '0' + compact[3:]
+    if compact.startswith('63') and len(compact) == 12:
+        return '0' + compact[2:]
+    return compact
+
+
+def _recipient_digest(recipients):
+    keys = sorted(_normalize_phone_key(h.contact_number) for h in recipients)
+    return hashlib.sha256(','.join(keys).encode('utf-8')).hexdigest()
+
+
 class SMSNotificationViewSet(viewsets.ModelViewSet):
     """One-step SMS broadcasting.
 
@@ -169,7 +196,7 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
         ).exclude(contact_number__isnull=True)
 
         if recipient_type == RecipientType.CUSTOM:
-            requested = [str(household_id) for household_id in (household_ids or [])]
+            requested = list(dict.fromkeys(str(household_id) for household_id in (household_ids or [])))
             available = {str(household.household_id): household for household in qs}
             unknown = [household_id for household_id in requested if household_id not in available]
             if unknown:
@@ -187,44 +214,65 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
 
         # A household with no contact number cannot receive the text; counting
         # it as a recipient would report a failure that the official cannot fix
-        # from this screen.
-        return [household for household in candidates if (household.contact_number or '').strip()]
+        # from this screen. Also deduplicate shared destination numbers.
+        deduped = []
+        seen_numbers = set()
+        for household in candidates:
+            raw_number = (household.contact_number or '').strip()
+            if not raw_number:
+                continue
+            phone_key = _normalize_phone_key(raw_number)
+            if phone_key in seen_numbers:
+                continue
+            seen_numbers.add(phone_key)
+            deduped.append(household)
+        return deduped
 
     def _dispatch(self, sms_notification, recipients):
         """Send to every recipient, log each attempt, and store the outcome."""
-        sent_count = 0
-        failed_count = 0
+        try:
+            for household in recipients:
+                try:
+                    result = send_sms(household.contact_number, sms_notification.message_body) or {}
+                    mapped_status = map_semaphore_status(result.get('status'))
+                    gateway_response = result.get('gateway_response', '')
+                    message_id = str(result.get('message_id') or '')[:64]
+                except Exception as exc:
+                    mapped_status = DeliveryStatus.FAILED
+                    gateway_response = str(exc)
+                    message_id = ''
 
-        for household in recipients:
-            result = send_sms(household.contact_number, sms_notification.message_body)
-            mapped_status = SEMAPHORE_STATUS_MAP.get(result['status'], DeliveryStatus.PENDING)
-
-            SMSLog.objects.create(
-                sms=sms_notification,
-                household=household,
-                contact_number=household.contact_number,
-                delivery_status=mapped_status,
-                gateway_response=result.get('gateway_response', ''),
-                sent_at=timezone.now(),
-            )
-
-            if mapped_status in [DeliveryStatus.DELIVERED, DeliveryStatus.SIMULATED]:
-                sent_count += 1
-            elif mapped_status == DeliveryStatus.FAILED:
-                failed_count += 1
-
-        total = len(recipients)
-        sms_notification.total_recipients = total
-        sms_notification.sent_count = sent_count
-        sms_notification.failed_count = failed_count
-        sms_notification.status = broadcast_status(total, sent_count, failed_count)
-        sms_notification.sent_at = timezone.now()
-        sms_notification.save()
+                SMSLog.objects.create(
+                    sms=sms_notification,
+                    household=household,
+                    contact_number=household.contact_number,
+                    delivery_status=mapped_status,
+                    gateway_message_id=message_id,
+                    gateway_response=gateway_response,
+                    attempt_count=1,
+                    sent_at=timezone.now(),
+                )
+        finally:
+            recalculate_broadcast(sms_notification)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+
+        raw_key = data.get('idempotency_key') or request.headers.get('Idempotency-Key') or ''
+        idempotency_key = raw_key.strip()[:64] or None
+        if idempotency_key:
+            existing = SMSNotification.objects.filter(
+                barangay=request.user.barangay,
+                idempotency_key=idempotency_key,
+                is_archived=False,
+            ).first()
+            if existing is not None:
+                return Response(
+                    SMSNotificationListSerializer(existing).data,
+                    status=status.HTTP_200_OK,
+                )
 
         recipients = self._resolve_recipients(
             data['recipient_type'],
@@ -239,13 +287,49 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
                 ],
             })
 
-        sms_notification = SMSNotification.objects.create(
-            barangay=request.user.barangay,
-            subject=data['subject'],
-            message_body=data['message_body'],
-            recipient_type=data['recipient_type'],
-            initiated_by=request.user,
-        )
+        recipient_hash = _recipient_digest(recipients)
+        window_seconds = max(int(getattr(settings, 'SMS_DUPLICATE_WINDOW_SECONDS', 300)), 0)
+        if window_seconds > 0:
+            cutoff = timezone.now() - timedelta(seconds=window_seconds)
+            recent_duplicate = SMSNotification.objects.filter(
+                barangay=request.user.barangay,
+                is_archived=False,
+                subject=data['subject'],
+                message_body=data['message_body'],
+                recipient_hash=recipient_hash,
+                created_at__gte=cutoff,
+            ).exclude(status=SMSStatus.FAILED).first()
+            if recent_duplicate is not None:
+                raise ValidationError({
+                    'detail': 'An identical SMS broadcast was already sent to these recipients recently. '
+                              'Wait a few minutes or change the message before sending again.',
+                })
+
+        try:
+            with transaction.atomic():
+                sms_notification = SMSNotification.objects.create(
+                    barangay=request.user.barangay,
+                    subject=data['subject'],
+                    message_body=data['message_body'],
+                    recipient_type=data['recipient_type'],
+                    total_recipients=len(recipients),
+                    initiated_by=request.user,
+                    idempotency_key=idempotency_key,
+                    recipient_hash=recipient_hash,
+                )
+        except IntegrityError:
+            if idempotency_key:
+                existing = SMSNotification.objects.filter(
+                    barangay=request.user.barangay,
+                    idempotency_key=idempotency_key,
+                    is_archived=False,
+                ).first()
+                if existing is not None:
+                    return Response(
+                        SMSNotificationListSerializer(existing).data,
+                        status=status.HTTP_200_OK,
+                    )
+            raise
 
         if settings.SMS_ASYNC:
             # Queue one pending log per recipient and return immediately; a
@@ -257,12 +341,12 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
                     household=household,
                     contact_number=household.contact_number,
                     delivery_status=DeliveryStatus.PENDING,
+                    attempt_count=0,
                 )
                 for household in recipients
             ], batch_size=500)
-            sms_notification.total_recipients = len(recipients)
             sms_notification.status = SMSStatus.PENDING
-            sms_notification.save(update_fields=['total_recipients', 'status', 'updated_at'])
+            sms_notification.save(update_fields=['status', 'updated_at'])
             write_audit_log(
                 user=request.user, action=AuditAction.CREATE,
                 table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
@@ -272,14 +356,47 @@ class SMSNotificationViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_202_ACCEPTED,
             )
 
-        self._dispatch(sms_notification, recipients)
-
-        write_audit_log(
-            user=request.user, action=AuditAction.CREATE,
-            table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
-        )
+        try:
+            self._dispatch(sms_notification, recipients)
+        finally:
+            write_audit_log(
+                user=request.user, action=AuditAction.CREATE,
+                table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
+            )
 
         return Response(
             SMSNotificationListSerializer(sms_notification).data,
             status=status.HTTP_201_CREATED,
         )
+
+    @action(detail=True, methods=['post'])
+    def retry(self, request, pk=None):
+        """Retry Failed recipient logs for this broadcast up to the attempt cap."""
+        sms_notification = self.get_object()
+        retried = retry_failed_logs(sms_notification, sender=send_sms)
+        if not retried:
+            raise ValidationError({
+                'detail': 'No failed recipients are eligible for retry (maximum attempts reached).',
+            })
+        write_audit_log(
+            user=request.user, action=AuditAction.UPDATE,
+            table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
+        )
+        sms_notification.refresh_from_db()
+        return Response(
+            SMSNotificationSerializer(sms_notification).data,
+            status=status.HTTP_202_ACCEPTED if settings.SMS_ASYNC else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=['post'])
+    def reconcile(self, request, pk=None):
+        """Poll Semaphore for any Pending logs on this broadcast that have a message ID."""
+        sms_notification = self.get_object()
+        updated = reconcile_pending_logs(sms=sms_notification)
+        if updated:
+            write_audit_log(
+                user=request.user, action=AuditAction.UPDATE,
+                table_affected='sms_notifications', record_id=sms_notification.sms_id, request=request,
+            )
+        sms_notification.refresh_from_db()
+        return Response(SMSNotificationSerializer(sms_notification).data, status=status.HTTP_200_OK)

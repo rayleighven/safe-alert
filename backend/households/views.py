@@ -14,10 +14,11 @@ from rest_framework.response import Response
 
 from accounts.models import User
 from accounts.permissions import IsBarangayHealthworker, IsBarangaySecretary
-from core.choices import AuditAction, UserRole
+from core.choices import AuditAction, EntryStatus, UserRole
 from core.models import Barangay
 from core.pagination import StandardResultsSetPagination
 from core.utils import write_audit_log
+from evacuation_centers.models import EvacuationRecord
 
 from . import rbi_import
 from .models import Household, HouseholdMember, VulnerabilityIndicator
@@ -382,14 +383,22 @@ class HouseholdViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         """Soft delete — archive instead of hard delete, per the schema's is_archived pattern."""
-        household = self.get_object()
-        household.is_archived = True
-        household.archived_at = timezone.now()
-        household.save()
-        write_audit_log(
-            user=request.user, action=AuditAction.ARCHIVE,
-            table_affected='households', record_id=household.household_id, request=request,
-        )
+        with transaction.atomic():
+            household = Household.objects.select_for_update().get(pk=self.get_object().pk)
+            if EvacuationRecord.objects.filter(
+                household=household,
+                entry_status=EntryStatus.CHECKED_IN,
+            ).exists():
+                raise ValidationError({
+                    'detail': 'This household is currently checked in at an evacuation center. Mark them as departed before archiving.',
+                })
+            household.is_archived = True
+            household.archived_at = timezone.now()
+            household.save()
+            write_audit_log(
+                user=request.user, action=AuditAction.ARCHIVE,
+                table_affected='households', record_id=household.household_id, request=request,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
