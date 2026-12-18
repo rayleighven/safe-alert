@@ -41,17 +41,14 @@
 
 <script setup>
 import { useRouter } from 'vue-router'
+import { SIGN_IN_AREAS } from '@/services/rememberedSignIn'
 import AuthSplitShell from '@/components/auth/AuthSplitShell.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
 
 const router = useRouter()
-const areas = [
-  { value: 'Cambanac', label: 'Barangay Cambanac', description: 'Registered residents and barangay staff.' },
-  { value: 'Poblacion', label: 'Barangay Poblacion', description: 'Registered residents and barangay staff.' },
-  { value: 'MDRRMO', label: 'MDRRMO Baclayon', description: 'Municipal disaster risk reduction and management officers.' },
-]
+const areas = SIGN_IN_AREAS
 
 function chooseArea(access) {
   router.push({ name: 'login', query: { access } })

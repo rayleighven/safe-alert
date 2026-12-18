@@ -96,3 +96,24 @@
 - `.\.venv\Scripts\python.exe manage.py test --keepdb --noinput --verbosity=1` (full backend suite): Ran 288 tests in 902.371s — 286 passed (including all `situation_reports` and `evacuation_centers` tests), 2 pre-existing failures in untouched `accounts.tests.ProfileNameValidationTests` (`test_a_real_name_is_accepted_and_trimmed` and `test_compound_names_with_single_separators_are_still_accepted`: `400 != 200`, `First name can only be changed by the Barangay Secretary.`).
 - `npm test` (Vitest): 17 files, 54 passed (`54 passed (54)`).
 - `npm run build` (`vite v8.4.2`): built cleanly in 5.50s.
+
+## Auth Enhancement — "Remember me" Username & Area Sign-In Memory (Completed)
+
+### Summary
+Replaced the earlier longer-session "Remember me" implementation (which extended refresh/idle lifetimes) with a client-side sign-in convenience flow that remembers only `{ username, area }` in `localStorage` (`safe_alert_remembered`) while restoring the original 7-day refresh lifetime and 15-minute idle timeout for all sessions.
+
+### Files Changed
+- `backend/config/settings.py`, `backend/accounts/serializers.py`, `backend/accounts/tests.py` — Removed `REMEMBER_ME_REFRESH_TOKEN_LIFETIME`, `StrictBooleanField`, `remember_me`, and `RememberMeAuthTests`, restoring default 7-day refresh / 15-minute access lifetimes without `remember_me`.
+- `frontend/src/services/sessionPolicy.js`, `frontend/src/services/authApi.js`, `frontend/src/stores/auth.js`, `frontend/src/composables/useSessionIdle.js` — Removed `REMEMBER_ME_IDLE_MINUTES`, `safe_alert_remember_me`, and `remember_me` API payload, restoring the 15-minute `SESSION_IDLE_TIMEOUT_MS` for all sessions.
+- `frontend/src/services/rememberedSignIn.js` — Added shared area definitions (`SIGN_IN_AREAS`), safe `localStorage` read/write/clear helpers for `safe_alert_remembered` (`{ username, area }`), area validation/clearing for unknown/inactive areas, area-matching helper, and `getPostSignOutRoute()`.
+- `frontend/src/views/auth/AccessSelectionView.vue` — Reused `SIGN_IN_AREAS` from `rememberedSignIn.js`.
+- `frontend/src/components/AppNavBar.vue`, `frontend/src/components/dashboard/TopBar.vue`, `frontend/src/components/dashboard/ResidentShell.vue`, `frontend/src/views/auth/ForcePasswordChangeView.vue`, `frontend/src/main.js` — Redirected explicit logout and `SESSION_ENDED_EVENT` (idle/expired) via `getPostSignOutRoute()` to the remembered area's sign-in page when present, or `access-select` otherwise.
+- `frontend/src/components/ui/AppInput.vue` — Exposed `focus()` so `LoginView.vue` can focus `#login-password` after prefilling or `#login-username` after `"Not you?"`.
+- `frontend/src/views/auth/LoginView.vue` — Kept the unchecked-by-default `"Remember me"` checkbox with the note `"Remember my username and barangay on this device. Don't use on shared computers."`, prefilled username + checked box + focused password only for the matching remembered area, added `"Not you? Use a different account"` to clear the key/form without signing in, saved `{ username, area }` only on successful login when checked, deleted it on successful login when unchecked, and preserved `autocomplete="username"` / `autocomplete="current-password"`.
+- `frontend/src/services/rememberedSignIn.test.js`, `frontend/src/views/auth/LoginView.test.js`, `frontend/src/services/sessionPolicy.test.js`, `frontend/src/stores/auth.test.js`, `frontend/src/composables/useSessionIdle.test.js` — Added tests for `rememberedSignIn` and `LoginView`, and restored original 15-minute idle / auth store tests.
+
+### Verification
+- `backend\.venv\Scripts\python.exe backend\manage.py check`: 0 issues.
+- `backend\.venv\Scripts\python.exe backend\manage.py test accounts.tests.LoginLockoutTests accounts.tests.SessionLifecycleTests --keepdb --noinput --verbosity=2`: 19 tests passed (`OK`). Note: other Django apps/test classes were not re-run in this command.
+- `npm test` (Vitest): 18 files, 61 passed (`61 passed (61)`).
+- `npm run build` (`vite v8.4.2`): built cleanly in 5.27s.

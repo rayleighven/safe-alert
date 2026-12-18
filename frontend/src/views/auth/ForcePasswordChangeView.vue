@@ -51,6 +51,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as authApi from '@/services/authApi'
+import { getPostSignOutRoute } from '@/services/rememberedSignIn'
 import { useAuthStore } from '@/stores/auth'
 import AuthCenteredShell from '@/components/auth/AuthCenteredShell.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
@@ -124,6 +125,6 @@ async function handleSubmit() {
 
 async function signOut() {
   await authStore.logout()
-  router.replace({ name: 'access-select' })
+  router.replace(getPostSignOutRoute())
 }
 </script>

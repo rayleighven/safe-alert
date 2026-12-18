@@ -7,6 +7,7 @@
 
     <div :class="[label ? 'mt-1.5' : '', 'relative']">
       <input
+        ref="inputRef"
         :id="localId"
         :value="modelValue"
         :type="type"
@@ -38,10 +39,15 @@
 </template>
 
 <script setup>
-import { computed, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { controlBase, labelBase, hintBase, errorBase } from './fieldStyles'
 
 defineOptions({ inheritAttrs: false })
+
+const inputRef = ref(null)
+defineExpose({
+  focus: () => inputRef.value?.focus(),
+})
 
 const props = defineProps({
   modelValue: { type: [String, Number], default: '' },

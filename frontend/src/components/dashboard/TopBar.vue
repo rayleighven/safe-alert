@@ -118,6 +118,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { getPostSignOutRoute } from '@/services/rememberedSignIn'
 import AppNavBar from '@/components/AppNavBar.vue'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import CurrentDateTime from '@/components/CurrentDateTime.vue'
@@ -169,7 +170,7 @@ function handleLogout() {
 async function confirmLogout() {
   showLogoutConfirm.value = false
   await authStore.logout()
-  router.push({ name: 'login' })
+  router.push(getPostSignOutRoute())
 }
 </script>
 

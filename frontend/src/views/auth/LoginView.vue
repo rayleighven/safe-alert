@@ -31,18 +31,33 @@
 
     <AppCard as="form" padding="lg" data-skip-required-validation="true" @submit.prevent="handleLogin">
       <div class="space-y-4">
-        <AppInput
-          v-model.trim="username"
-          field-id="login-username"
-          label="Username"
-          autocomplete="username"
-          placeholder="Enter your username"
-          required
-        />
+        <div>
+          <AppInput
+            ref="usernameInputRef"
+            v-model.trim="username"
+            field-id="login-username"
+            name="username"
+            label="Username"
+            autocomplete="username"
+            placeholder="Enter your username"
+            required
+          />
+          <div v-if="isRememberedPrefill" class="mt-1.5 flex justify-end">
+            <button
+              type="button"
+              class="text-xs font-medium text-navy underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
+              @click="useDifferentAccount"
+            >
+              Not you? Use a different account
+            </button>
+          </div>
+        </div>
 
         <AppInput
+          ref="passwordInputRef"
           v-model="password"
           field-id="login-password"
+          name="password"
           :type="showPassword ? 'text' : 'password'"
           label="Password"
           autocomplete="current-password"
@@ -67,8 +82,22 @@
           </template>
         </AppInput>
 
-        <div class="-mt-1 flex justify-end">
-          <AppButton type="button" variant="ghost" size="sm" @click="openPasswordRecovery">Forgot your password?</AppButton>
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <label for="login-remember-me" class="flex min-h-6 cursor-pointer items-center gap-2 text-sm font-medium text-ink">
+              <input
+                id="login-remember-me"
+                v-model="rememberMe"
+                type="checkbox"
+                class="h-4 w-4 rounded border-line accent-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
+              />
+              <span>Remember me</span>
+            </label>
+            <p class="mt-1 pl-6 text-xs leading-relaxed text-ink-muted">
+              Remember my username and barangay on this device. Don't use on shared computers.
+            </p>
+          </div>
+          <AppButton type="button" variant="ghost" size="sm" class="shrink-0" @click="openPasswordRecovery">Forgot your password?</AppButton>
         </div>
 
         <AppAlert v-if="isLockedOut" tone="danger">
@@ -124,10 +153,16 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as authApi from '@/services/authApi'
+import {
+  clearRememberedSignIn,
+  isRememberedAreaMatch,
+  readRememberedSignIn,
+  saveRememberedSignIn,
+} from '@/services/rememberedSignIn'
 import AuthSplitShell from '@/components/auth/AuthSplitShell.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -138,6 +173,10 @@ import AppModal from '@/components/ui/AppModal.vue'
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
+const rememberMe = ref(false)
+const isRememberedPrefill = ref(false)
+const usernameInputRef = ref(null)
+const passwordInputRef = ref(null)
 const errorMessage = ref('')
 const loginSuccessMessage = ref('')
 const isLoading = ref(false)
@@ -207,7 +246,42 @@ function startLockout(usernameToLock, durationSeconds = 60) {
   }
 }
 
+function applyRememberedSignIn() {
+  const remembered = readRememberedSignIn()
+  if (isRememberedAreaMatch(remembered, selectedAccess.value)) {
+    username.value = remembered.username
+    password.value = ''
+    rememberMe.value = true
+    isRememberedPrefill.value = true
+    nextTick(() => {
+      passwordInputRef.value?.focus()
+    })
+    return
+  }
+
+  username.value = ''
+  password.value = ''
+  rememberMe.value = false
+  isRememberedPrefill.value = false
+}
+
+function useDifferentAccount() {
+  clearRememberedSignIn()
+  username.value = ''
+  password.value = ''
+  rememberMe.value = false
+  isRememberedPrefill.value = false
+  nextTick(() => {
+    usernameInputRef.value?.focus()
+  })
+}
+
+watch(selectedAccess, () => {
+  applyRememberedSignIn()
+})
+
 onMounted(() => {
+  applyRememberedSignIn()
   try {
     const savedLockout = JSON.parse(localStorage.getItem(LOCKOUT_STORAGE_KEY))
     if (savedLockout?.username && Number.isFinite(savedLockout.until)) {
@@ -240,6 +314,11 @@ async function handleLogin() {
   isLoading.value = true
   try {
     await authStore.login(cleanUsername, password.value, selectedAccess.value)
+    if (rememberMe.value) {
+      saveRememberedSignIn(cleanUsername, selectedAccess.value)
+    } else {
+      clearRememberedSignIn()
+    }
     router.push({ name: authStore.mustChangePassword ? 'force-password-change' : 'dashboard' })
   } catch (error) {
     if (error.response) {

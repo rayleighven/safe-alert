@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import { installRequiredFieldValidation } from './services/formValidation'
+import { getPostSignOutRoute } from './services/rememberedSignIn'
 import { SESSION_ENDED_EVENT } from './services/sessionEvents'
 import router from './router'
 import './styles/tokens.css'
@@ -20,7 +21,7 @@ app.use(router)
 const UNAUTHENTICATED_ROUTES = new Set(['landing', 'access-select', 'login'])
 window.addEventListener(SESSION_ENDED_EVENT, () => {
   if (!UNAUTHENTICATED_ROUTES.has(router.currentRoute.value.name)) {
-    router.replace({ name: 'access-select' })
+    router.replace(getPostSignOutRoute())
   }
 })
 

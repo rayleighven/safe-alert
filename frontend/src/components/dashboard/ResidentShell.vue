@@ -141,6 +141,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { getPostSignOutRoute } from '@/services/rememberedSignIn'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import BottomTabs from '@/components/resident/BottomTabs.vue'
 import MoreSheet from '@/components/resident/MoreSheet.vue'
@@ -255,7 +256,7 @@ function handleSignOutRequest() {
 async function confirmLogout() {
   showLogoutConfirm.value = false
   await authStore.logout()
-  router.push({ name: 'login' })
+  router.push(getPostSignOutRoute())
 }
 </script>
 
