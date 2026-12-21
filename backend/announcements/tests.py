@@ -1,8 +1,10 @@
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import requests
 
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -14,6 +16,7 @@ from households.models import Household
 
 from .dispatch import broadcast_status
 from .models import Announcement, SMSLog, SMSNotification
+from .sms_gateway import send_sms
 
 
 class ResidentAnnouncementWindowTests(TestCase):
@@ -727,3 +730,39 @@ class AllBarangaysAnnouncementTests(TestCase):
         self.assertEqual(response.status_code, 200, response.json())
         announcement.refresh_from_db()
         self.assertEqual(announcement.barangay_id, self.poblacion.barangay_id)
+
+
+class SemaphoreGatewayErrorFeedbackTests(SimpleTestCase):
+    @override_settings(SMS_DRY_RUN=False, SEMAPHORE_API_KEY='test-key')
+    def test_send_sms_includes_http_response_body_on_http_error(self):
+        mock_response = Mock()
+        mock_response.text = '{"error": "Invalid recipient number"}'
+        http_error = requests.HTTPError(
+            '500 Server Error: Internal Server Error for url: https://api.semaphore.co/api/v4/messages',
+            response=mock_response,
+        )
+        mock_response.raise_for_status.side_effect = http_error
+
+        with patch('announcements.sms_gateway.requests.post', return_value=mock_response):
+            result = send_sms('09170001435', 'Evacuate now')
+
+        self.assertEqual(result['status'], 'Failed')
+        self.assertIn('500 Server Error', result['gateway_response'])
+        self.assertIn('{"error": "Invalid recipient number"}', result['gateway_response'])
+
+    @override_settings(SMS_DRY_RUN=False, SEMAPHORE_API_KEY='test-key')
+    def test_send_sms_truncates_oversized_http_error_body(self):
+        mock_response = Mock()
+        mock_response.text = '<html>' + ('x' * 700) + '</html>'
+        http_error = requests.HTTPError(
+            '500 Server Error: Internal Server Error for url: https://api.semaphore.co/api/v4/messages',
+            response=mock_response,
+        )
+        mock_response.raise_for_status.side_effect = http_error
+
+        with patch('announcements.sms_gateway.requests.post', return_value=mock_response):
+            result = send_sms('09170001435', 'Evacuate now')
+
+        self.assertEqual(result['status'], 'Failed')
+        self.assertTrue(result['gateway_response'].endswith('…'))
+        self.assertLess(len(result['gateway_response']), 650)

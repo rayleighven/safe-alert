@@ -30,6 +30,26 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 SEMAPHORE_MESSAGES_ENDPOINT = 'https://api.semaphore.co/api/v4/messages'
+_MAX_ERROR_BODY_CHARS = 500
+
+
+def _format_gateway_error(exc):
+    """Include Semaphore's HTTP error body in gateway_response when available."""
+    summary = str(exc)
+    response = getattr(exc, 'response', None)
+    if response is None:
+        return summary
+    raw_text = getattr(response, 'text', None)
+    if not raw_text:
+        raw_content = getattr(response, 'content', None)
+        if isinstance(raw_content, bytes):
+            raw_text = raw_content.decode('utf-8', errors='replace')
+    body = (raw_text or '').strip()
+    if not body:
+        return summary
+    if len(body) > _MAX_ERROR_BODY_CHARS:
+        body = body[:_MAX_ERROR_BODY_CHARS].rstrip() + '…'
+    return f'{summary} — {body}'
 
 
 def send_sms(recipient_number, message):
@@ -101,13 +121,14 @@ def send_sms(recipient_number, message):
             'gateway_response': str(result),
         }
     except (requests.RequestException, ValueError, TypeError) as exc:
-        logger.exception("Semaphore SMS send failed for %s", recipient_number)
+        feedback = _format_gateway_error(exc)
+        logger.exception("Semaphore SMS send failed for %s: %s", recipient_number, feedback)
         return {
             'status': 'Failed',
             'recipient': recipient_number,
             'message': message,
             'message_id': '',
-            'gateway_response': str(exc),
+            'gateway_response': feedback,
         }
 
 

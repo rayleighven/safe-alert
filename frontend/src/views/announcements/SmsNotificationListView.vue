@@ -32,7 +32,7 @@
       </div>
 
       <div>
-        <AppSelect field-id="sms-subject" v-model="selectedSubject" label="Subject" required @change="handleSubjectSelection">
+        <AppSelect field-id="sms-subject" v-model="selectedSubject" label="Subject" required>
           <option value="" disabled>Select a subject</option>
           <option v-for="subject in subjectOptions" :key="subject" :value="subject">{{ subject }}</option>
           <option value="Other">Other</option>
@@ -78,30 +78,15 @@
         </AppSelect>
       </div>
 
-      <div v-if="form.recipient_type === 'Custom'">
-        <label for="sms-household-filter" class="block text-xs font-bold uppercase tracking-wider text-ink-secondary mb-1">
-          Households ({{ form.household_ids.length }} selected)
-        </label>
-        <input
-          id="sms-household-filter"
-          v-model="householdFilter"
-          type="search"
-          placeholder="Filter by household #, head of family, or purok..."
-          class="mb-2 w-full rounded-xl border border-line bg-sunken/60 px-3.5 py-2 text-xs font-medium text-ink placeholder:text-ink-faint focus:border-navy focus:bg-surface focus:outline-none focus:ring-2 focus:ring-navy-soft"
-        />
-        <select
-          v-model="form.household_ids"
-          multiple
-          class="h-40 w-full rounded-xl border border-line-strong px-3 py-2 text-xs focus:border-navy focus:outline-none"
-        >
-          <option v-for="household in filteredHouseholds" :key="household.household_id" :value="household.household_id">
-            {{ household.household_number }} — {{ household.head_of_family }} ({{ household.purok }})
-          </option>
-        </select>
-        <p class="mt-1 text-[11px] text-ink-muted">
-          Households without a contact number cannot receive the text and are not counted.
-        </p>
-      </div>
+      <HouseholdMultiPicker
+        v-if="form.recipient_type === 'Custom'"
+        v-model="form.household_ids"
+        label="Specific households"
+        required
+        :disabled="isSending"
+        :error="householdSelectionError"
+        @select="selectedHouseholds = $event"
+      />
 
       <AppAlert v-if="formError" tone="danger">{{ formError }}</AppAlert>
 
@@ -236,11 +221,11 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import * as announcementsApi from '@/services/announcementsApi'
-import * as householdsApi from '@/services/householdsApi'
 import { listResults } from '@/services/api'
 import { getPermissions } from '@/services/permissions'
 import { confirmAction } from '@/services/confirm'
 import AppPageHeader from '@/components/ui/AppPageHeader.vue'
+import AppCard from '@/components/ui/AppCard.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppInput from '@/components/ui/AppInput.vue'
 import AppSelect from '@/components/ui/AppSelect.vue'
@@ -249,19 +234,20 @@ import AppBadge from '@/components/ui/AppBadge.vue'
 import AppAlert from '@/components/ui/AppAlert.vue'
 import AppEmptyState from '@/components/ui/AppEmptyState.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
+import HouseholdMultiPicker from '@/components/households/HouseholdMultiPicker.vue'
 
 const authStore = useAuthStore()
 const router = useRouter()
 
 const notifications = ref([])
-const households = ref([])
+const selectedHouseholds = ref([])
 const isLoading = ref(true)
 const showForm = ref(false)
 const isSending = ref(false)
 const formError = ref('')
+const householdSelectionError = ref('')
 const actionMessage = ref('')
 const actionSuccess = ref(false)
-const householdFilter = ref('')
 const expandedLogs = reactive({})
 const busySmsAction = reactive({})
 
@@ -289,16 +275,12 @@ watch(
   () => [form.subject, form.message_body, form.recipient_type, form.household_ids],
   () => {
     if (showForm.value) resetIdempotencyKey()
+    if (householdSelectionError.value && (form.recipient_type !== 'Custom' || form.household_ids.length > 0)) {
+      householdSelectionError.value = ''
+    }
   },
   { deep: true },
 )
-
-const filteredHouseholds = computed(() => {
-  const term = householdFilter.value.trim().toLowerCase()
-  if (!term) return households.value
-  return households.value.filter((household) => [household.household_number, household.head_of_family, household.purok]
-    .some((value) => String(value || '').toLowerCase().includes(term)))
-})
 
 function statusTone(status) {
   if (status === 'Sent' || status === 'Delivered') return 'ok'
@@ -308,9 +290,9 @@ function statusTone(status) {
   return 'neutral'
 }
 
-function handleSubjectSelection() {
-  form.subject = selectedSubject.value === 'Other' ? '' : selectedSubject.value
-}
+watch(selectedSubject, (value) => {
+  form.subject = value === 'Other' ? '' : value
+})
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -333,6 +315,7 @@ async function toggleLogs(smsId) {
 function toggleForm() {
   showForm.value = !showForm.value
   formError.value = ''
+  householdSelectionError.value = ''
   if (showForm.value && !pendingIdempotencyKey.value) {
     resetIdempotencyKey()
   }
@@ -389,12 +372,8 @@ async function handleReconcile(notification) {
 async function loadData() {
   isLoading.value = true
   try {
-    const requests = [announcementsApi.listSmsNotifications({ page_size: 50 })]
-    // Only senders need the household picker; read-only accounts skip it.
-    if (canSendSms.value) requests.push(householdsApi.listHouseholds({ page_size: 200 }))
-    const [notificationsRes, householdsRes] = await Promise.all(requests)
+    const notificationsRes = await announcementsApi.listSmsNotifications({ page_size: 50 })
     notifications.value = listResults(notificationsRes)
-    if (householdsRes) households.value = listResults(householdsRes)
   } finally {
     isLoading.value = false
   }
@@ -410,15 +389,41 @@ onMounted(() => {
   loadData()
 })
 
-async function handleSend() {
-  const confirmed = await confirmAction({
-    title: 'Send this SMS broadcast?',
-    message: 'SMS messages cannot be recalled once sent.',
-    confirmLabel: 'Send broadcast',
+function buildConfirmationDetails() {
+  if (form.recipient_type !== 'Custom') {
+    return {
+      title: 'Send this SMS broadcast?',
+      message: 'SMS messages cannot be recalled once sent.',
+      confirmLabel: 'Send broadcast',
+    }
+  }
+  const byId = new Map(selectedHouseholds.value.map((household) => [household.household_id, household]))
+  const labels = form.household_ids.slice(0, 3).map((id) => {
+    const household = byId.get(id)
+    return household ? `${household.household_number} (${household.head_of_family})` : id
   })
+  const remainder = form.household_ids.length - labels.length
+  const summary = remainder > 0 ? `${labels.join(', ')}, and ${remainder} more` : labels.join(', ')
+  const count = form.household_ids.length
+  const unit = count === 1 ? 'household' : 'households'
+  return {
+    title: `Send SMS to ${count} selected ${unit}?`,
+    message: `Recipients: ${summary}. SMS messages cannot be recalled once sent.`,
+    confirmLabel: `Send to ${count} ${unit}`,
+  }
+}
+
+async function handleSend() {
+  formError.value = ''
+  householdSelectionError.value = ''
+  if (form.recipient_type === 'Custom' && form.household_ids.length === 0) {
+    householdSelectionError.value = 'Select at least one household before sending.'
+    return
+  }
+
+  const confirmed = await confirmAction(buildConfirmationDetails())
   if (!confirmed) return
   isSending.value = true
-  formError.value = ''
   actionMessage.value = ''
   try {
     const payload = {
@@ -431,8 +436,8 @@ async function handleSend() {
 
     const { data } = await announcementsApi.sendSmsNotification(payload)
     Object.assign(form, { subject: '', message_body: '', recipient_type: 'All', household_ids: [] })
+    selectedHouseholds.value = []
     selectedSubject.value = ''
-    householdFilter.value = ''
     pendingIdempotencyKey.value = ''
     showForm.value = false
     await loadData()
