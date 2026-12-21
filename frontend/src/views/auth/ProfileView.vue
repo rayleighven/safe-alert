@@ -116,6 +116,7 @@ const showNewPassword = ref(false)
  
 const profile = reactive({ role: '', status: '', assigned_purok: '' })
 const form = reactive({ username: '', first_name: '', last_name: '', email: '', contact_number: '' })
+const originalUsername = ref('')
 // A username can be changed once every 30 days; the server decides when.
 const usernameChangedAt = ref(null)
 const usernameChangeAvailableAt = ref(null)
@@ -144,6 +145,7 @@ onMounted(async () => {
     const data = await authStore.fetchProfile()
     Object.assign(profile, data)
     form.username = data.username
+    originalUsername.value = data.username
     usernameChangedAt.value = data.username_changed_at || null
     usernameChangeAvailableAt.value = data.username_change_available_at || null
     form.first_name = data.first_name
@@ -237,15 +239,16 @@ async function handleSave() {
     return
   }
 
-  if (!isResident.value) {
-    const confirmed = await confirmAction({
-      title: 'Save profile changes?',
-      message: 'Your profile details will be updated.',
-      confirmLabel: 'Save changes',
-      confirmVariant: 'primary',
-    })
-    if (!confirmed) return
-  }
+  const usernameChanged = form.username.trim() !== originalUsername.value
+  const confirmed = await confirmAction({
+    title: 'Save profile changes?',
+    message: usernameChanged
+      ? 'Your profile details will be updated. Note: you can only change your username once every 30 days.'
+      : 'Your profile details will be updated.',
+    confirmLabel: 'Save changes',
+    confirmVariant: 'primary',
+  })
+  if (!confirmed) return
 
   isSaving.value = true
   try {
@@ -261,6 +264,8 @@ async function handleSave() {
     const response = await authApi.updateProfile(payload)
     avatarPreview.value = response.data.avatar || avatarPreview.value
     authStore.updateUser(response.data)
+    form.username = response.data.username || form.username.trim()
+    originalUsername.value = form.username
     usernameChangedAt.value = response.data.username_changed_at || usernameChangedAt.value
     usernameChangeAvailableAt.value = response.data.username_change_available_at || usernameChangeAvailableAt.value
     avatarFile.value = null
