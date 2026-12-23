@@ -39,7 +39,7 @@
       </template>
 
       <p class="nav-section">Response Operations</p>
-      <router-link v-if="canManageDisasters" to="/disasters" class="nav-link" active-class="nav-link-active">
+      <router-link v-if="canViewDisasters" to="/disasters" class="nav-link" active-class="nav-link-active">
         <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v4m0 10v4M3 12h4m10 0h4M5.64 5.64l2.83 2.83m7.06 7.06 2.83 2.83m0-12.72-2.83 2.83m-7.06 7.06-2.83 2.83" />
           <circle cx="12" cy="12" r="4" />
@@ -67,9 +67,12 @@
 
       <p class="nav-section">Communication</p>
       <router-link to="/announcements" class="nav-link" active-class="nav-link-active">
-        <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H6a2 2 0 0 0-2 2Zm11.5-3.5a5 5 0 0 1 0 9" />
-        </svg>
+        <span class="relative inline-flex shrink-0">
+          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H6a2 2 0 0 0-2 2Zm11.5-3.5a5 5 0 0 1 0 9" />
+          </svg>
+          <AnnouncementBadge :count="unreadAnnouncementCount" ring-class="ring-2 ring-navy-chrome" />
+        </span>
         <span>Announcements</span>
       </router-link>
       <router-link v-if="canViewSmsBroadcasts" to="/sms-notifications" class="nav-link" active-class="nav-link-active">
@@ -114,10 +117,14 @@
 <script setup>
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { useAnnouncementsStore } from '@/stores/announcements'
 import { getPermissions } from '@/services/permissions'
 import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
+import AnnouncementBadge from '@/components/announcements/AnnouncementBadge.vue'
 
 const authStore = useAuthStore()
+const announcementsStore = useAnnouncementsStore()
+const unreadAnnouncementCount = computed(() => announcementsStore.unreadCount)
 
 const permissions = computed(() => getPermissions(authStore.user))
 
@@ -125,7 +132,7 @@ const canViewHouseholds = computed(() => permissions.value.canViewHouseholds)
 const canViewSmsBroadcasts = computed(() => permissions.value.canViewSms)
 const canViewReports = computed(() => permissions.value.canViewReports)
 const canViewSituationReports = computed(() => permissions.value.canViewSituationReports)
-const canManageDisasters = computed(() => permissions.value.canManageDisasters)
+const canViewDisasters = computed(() => permissions.value.canViewDisasters)
 const isSecretary = computed(() => permissions.value.isSecretary)
 </script>
 

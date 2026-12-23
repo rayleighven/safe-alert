@@ -4,12 +4,13 @@ import re
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core.choices import AuditAction, DeliveryStatus, RecipientType, SMSStatus, UserRole
@@ -25,7 +26,7 @@ from .dispatch import (
     reconcile_pending_logs,
     retry_failed_logs,
 )
-from .models import Announcement, SMSLog, SMSNotification
+from .models import Announcement, AnnouncementRead, SMSLog, SMSNotification
 from .permissions import AnnouncementPermission, SMSNotificationPermission
 from .serializers import (
     AnnouncementSerializer,
@@ -52,7 +53,51 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['archived', 'restore']:
             return [IsBarangaySecretary()]
+        if self.action in ['unread_count', 'mark_all_read', 'mark_read']:
+            return [IsAuthenticated()]
         return super().get_permissions()
+
+    @action(detail=False, methods=['get'], url_path='unread-count')
+    def unread_count(self, request):
+        count = self.get_queryset().filter(is_read=False).count()
+        return Response({'unread_count': count}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='mark-all-read')
+    def mark_all_read(self, request):
+        unread_ids = list(
+            self.get_queryset()
+            .filter(is_read=False)
+            .values_list('announcement_id', flat=True)
+        )
+        if unread_ids:
+            AnnouncementRead.objects.bulk_create(
+                [
+                    AnnouncementRead(announcement_id=announcement_id, user=request.user)
+                    for announcement_id in unread_ids
+                ],
+                ignore_conflicts=True,
+            )
+        return Response(
+            {'marked_count': len(unread_ids), 'unread_count': 0},
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=['post'], url_path='mark-read')
+    def mark_read(self, request, pk=None):
+        announcement = self.get_object()
+        AnnouncementRead.objects.get_or_create(
+            announcement=announcement,
+            user=request.user,
+        )
+        unread_count = self.get_queryset().filter(is_read=False).count()
+        return Response(
+            {
+                'announcement_id': str(announcement.announcement_id),
+                'is_read': True,
+                'unread_count': unread_count,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     @action(detail=False, methods=['get'])
     def archived(self, request):
@@ -79,6 +124,14 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
             Announcement.objects.filter(is_archived=False)
             .select_related('barangay', 'posted_by')
             .prefetch_related('categories')
+            .annotate(
+                is_read=Exists(
+                    AnnouncementRead.objects.filter(
+                        announcement=OuterRef('pk'),
+                        user=user,
+                    )
+                )
+            )
             .order_by('-created_at')
         )
         if user.role != UserRole.MDRRMO_OFFICER:
@@ -117,6 +170,8 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
             barangay=self._resolve_announcement_barangay(serializer),
             posted_by=self.request.user,
         )
+        # Authors have already seen their own announcement.
+        AnnouncementRead.objects.get_or_create(announcement=instance, user=self.request.user)
         write_audit_log(
             user=self.request.user, action=AuditAction.CREATE,
             table_affected='announcements', record_id=instance.announcement_id, request=self.request,

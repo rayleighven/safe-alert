@@ -733,7 +733,7 @@ class AllBarangaysAnnouncementTests(TestCase):
 
 
 class SemaphoreGatewayErrorFeedbackTests(SimpleTestCase):
-    @override_settings(SMS_DRY_RUN=False, SEMAPHORE_API_KEY='test-key')
+    @override_settings(SMS_PROVIDER='semaphore', SMS_DRY_RUN=False, SEMAPHORE_API_KEY='test-key')
     def test_send_sms_includes_http_response_body_on_http_error(self):
         mock_response = Mock()
         mock_response.text = '{"error": "Invalid recipient number"}'
@@ -750,7 +750,7 @@ class SemaphoreGatewayErrorFeedbackTests(SimpleTestCase):
         self.assertIn('500 Server Error', result['gateway_response'])
         self.assertIn('{"error": "Invalid recipient number"}', result['gateway_response'])
 
-    @override_settings(SMS_DRY_RUN=False, SEMAPHORE_API_KEY='test-key')
+    @override_settings(SMS_PROVIDER='semaphore', SMS_DRY_RUN=False, SEMAPHORE_API_KEY='test-key')
     def test_send_sms_truncates_oversized_http_error_body(self):
         mock_response = Mock()
         mock_response.text = '<html>' + ('x' * 700) + '</html>'
@@ -766,3 +766,276 @@ class SemaphoreGatewayErrorFeedbackTests(SimpleTestCase):
         self.assertEqual(result['status'], 'Failed')
         self.assertTrue(result['gateway_response'].endswith('…'))
         self.assertLess(len(result['gateway_response']), 650)
+
+
+class PhilSMSGatewayTests(SimpleTestCase):
+    @override_settings(
+        SMS_PROVIDER='philsms',
+        SMS_DRY_RUN=False,
+        PHILSMS_API_TOKEN='phil-token',
+        PHILSMS_SENDER_ID='PhilSMS',
+    )
+    def test_send_sms_posts_json_with_bearer_token_and_normalized_number(self):
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = {
+            'status': 'success',
+            'data': {
+                'uid': 'abc123uid',
+                'recipient': '639171234567',
+                'message': 'Evacuate now',
+                'status': 'delivered',
+            },
+        }
+
+        with patch('announcements.sms_gateway.requests.post', return_value=mock_response) as post_mock:
+            result = send_sms('0917-123-4567', 'Evacuate now')
+
+        post_mock.assert_called_once_with(
+            'https://dashboard.philsms.com/api/v3/sms/send',
+            headers={
+                'Authorization': 'Bearer phil-token',
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
+            json={
+                'recipient': '639171234567',
+                'type': 'plain',
+                'message': 'Evacuate now',
+                'sender_id': 'PhilSMS',
+            },
+            timeout=10,
+        )
+        self.assertEqual(result['status'], 'delivered')
+        self.assertEqual(result['message_id'], 'abc123uid')
+        self.assertEqual(result['recipient'], '639171234567')
+
+    @override_settings(SMS_PROVIDER='philsms', SMS_DRY_RUN=False, PHILSMS_API_TOKEN='')
+    def test_send_sms_fails_when_token_missing(self):
+        result = send_sms('09171234567', 'Test')
+        self.assertEqual(result['status'], 'Failed')
+        self.assertIn('PHILSMS_API_TOKEN', result['gateway_response'])
+
+    @override_settings(
+        SMS_PROVIDER='philsms',
+        SMS_DRY_RUN=False,
+        PHILSMS_API_TOKEN='phil-token',
+        PHILSMS_SENDER_ID='PhilSMS',
+    )
+    def test_send_sms_handles_philsms_json_error(self):
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = {
+            'status': 'error',
+            'message': 'Insufficient balance',
+        }
+
+        with patch('announcements.sms_gateway.requests.post', return_value=mock_response):
+            result = send_sms('+639171234567', 'Evacuate now')
+
+        self.assertEqual(result['status'], 'Failed')
+        self.assertIn('Insufficient balance', result['gateway_response'])
+
+    @override_settings(
+        SMS_PROVIDER='philsms',
+        SMS_DRY_RUN=False,
+        PHILSMS_API_TOKEN='phil-token',
+    )
+    def test_fetch_sms_status_uses_uid_endpoint(self):
+        from .sms_gateway import fetch_sms_status
+
+        mock_response = Mock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = {
+            'status': 'success',
+            'data': {
+                'uid': 'abc123uid',
+                'status': 'Delivered',
+            },
+        }
+
+        with patch('announcements.sms_gateway.requests.get', return_value=mock_response) as get_mock:
+            result = fetch_sms_status('abc123uid')
+
+        get_mock.assert_called_once_with(
+            'https://dashboard.philsms.com/api/v3/sms/abc123uid',
+            headers={
+                'Authorization': 'Bearer phil-token',
+                'Accept': 'application/json',
+            },
+            timeout=10,
+        )
+        self.assertEqual(result['status'], 'Delivered')
+        self.assertEqual(result['message_id'], 'abc123uid')
+
+    @override_settings(SMS_PROVIDER='philsms', SMS_DRY_RUN=True)
+    def test_dry_run_mentions_philsms_and_skips_http(self):
+        with patch('announcements.sms_gateway.requests.post') as post_mock:
+            result = send_sms('09171234567', 'Test')
+
+        post_mock.assert_not_called()
+        self.assertEqual(result['status'], 'Simulated')
+        self.assertIn('PhilSMS', result['gateway_response'])
+
+    def test_status_mapping_supports_philsms_values(self):
+        from .dispatch import map_semaphore_status
+
+        self.assertEqual(map_semaphore_status('Delivered'), DeliveryStatus.DELIVERED)
+        self.assertEqual(map_semaphore_status('delivered'), DeliveryStatus.DELIVERED)
+        self.assertEqual(map_semaphore_status('pending'), DeliveryStatus.PENDING)
+        self.assertEqual(map_semaphore_status('Undelivered'), DeliveryStatus.FAILED)
+        self.assertEqual(map_semaphore_status('error'), DeliveryStatus.FAILED)
+
+
+class AnnouncementReadStatusTests(TestCase):
+    def setUp(self):
+        self.barangay = Barangay.objects.create(
+            name='Cambanac', municipality='Baclayon', province='Bohol',
+            contact_number='09171234567',
+        )
+        self.other_barangay = Barangay.objects.create(
+            name='Poblacion', municipality='Baclayon', province='Bohol',
+            contact_number='09171234568',
+        )
+        self.secretary = User.objects.create_user(
+            username='read_test_secretary',
+            password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_SECRETARY, barangay=self.barangay,
+            status=UserStatus.ACTIVE,
+        )
+        self.kagawad = User.objects.create_user(
+            username='read_test_kagawad',
+            password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.BARANGAY_KAGAWAD_TANOD, barangay=self.barangay,
+            status=UserStatus.ACTIVE,
+        )
+        self.resident = User.objects.create_user(
+            username='read_test_resident',
+            password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.RESIDENT, barangay=self.barangay,
+            status=UserStatus.ACTIVE,
+        )
+        self.client = APIClient()
+
+        self.public_a = Announcement.objects.create(
+            barangay=self.barangay, title='Public A', body='Body A',
+            is_public=True, posted_by=self.secretary,
+        )
+        self.public_b = Announcement.objects.create(
+            barangay=self.barangay, title='Public B', body='Body B',
+            is_public=True, posted_by=self.secretary,
+        )
+        self.internal = Announcement.objects.create(
+            barangay=self.barangay, title='Internal', body='Staff only',
+            is_public=False, posted_by=self.secretary,
+        )
+        self.other_brgy_announcement = Announcement.objects.create(
+            barangay=self.other_barangay, title='Other', body='Other brgy',
+            is_public=True, posted_by=self.secretary,
+        )
+
+    def test_resident_unread_count_and_mark_read_and_mark_all_read(self):
+        self.client.force_authenticate(self.resident)
+
+        # Resident only sees the 2 public announcements in their barangay.
+        count_res = self.client.get(reverse('announcement-unread-count'))
+        self.assertEqual(count_res.status_code, 200)
+        self.assertEqual(count_res.json()['unread_count'], 2)
+
+        list_res = self.client.get(reverse('announcement-list'))
+        self.assertEqual(list_res.status_code, 200)
+        items = {item['announcement_id']: item for item in list_res.json()['results']}
+        self.assertFalse(items[str(self.public_a.announcement_id)]['is_read'])
+
+        # Mark a single announcement read.
+        single_res = self.client.post(
+            reverse('announcement-mark-read', args=[self.public_a.announcement_id]),
+        )
+        self.assertEqual(single_res.status_code, 200)
+        self.assertTrue(single_res.json()['is_read'])
+        self.assertEqual(single_res.json()['unread_count'], 1)
+
+        # Mark all remaining visible announcements read.
+        all_res = self.client.post(reverse('announcement-mark-all-read'))
+        self.assertEqual(all_res.status_code, 200)
+        self.assertEqual(all_res.json()['marked_count'], 1)
+        self.assertEqual(all_res.json()['unread_count'], 0)
+
+        # Staff user (kagawad) is unaffected and still sees all 3 unread (public + internal).
+        self.client.force_authenticate(self.kagawad)
+        staff_count = self.client.get(reverse('announcement-unread-count'))
+        self.assertEqual(staff_count.status_code, 200)
+        self.assertEqual(staff_count.json()['unread_count'], 3)
+
+    def test_staff_mark_all_read_works_for_read_only_staff(self):
+        self.client.force_authenticate(self.kagawad)
+        response = self.client.post(reverse('announcement-mark-all-read'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['marked_count'], 3)
+        self.assertEqual(response.json()['unread_count'], 0)
+
+        after = self.client.get(reverse('announcement-list'))
+        self.assertTrue(all(item['is_read'] for item in after.json()['results']))
+
+    def test_created_announcement_is_auto_read_for_author_only(self):
+        self.client.force_authenticate(self.secretary)
+        created = self.client.post(
+            reverse('announcement-list'),
+            {'title': 'New alert', 'body': 'Stay safe', 'is_public': True},
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201, created.json())
+        self.assertTrue(created.json()['is_read'])
+
+        self.client.force_authenticate(self.resident)
+        resident_count = self.client.get(reverse('announcement-unread-count'))
+        self.assertEqual(resident_count.json()['unread_count'], 3)
+
+    def test_mdrrmo_independent_unread_count_and_no_duplicates_or_auto_read(self):
+        from .models import AnnouncementCategory, AnnouncementRead
+        from core.choices import AnnouncementCategoryTag
+
+        # Tag public_a with multiple categories to verify no duplicate counting.
+        AnnouncementCategory.objects.create(announcement=self.public_a, category=AnnouncementCategoryTag.EMERGENCY)
+        AnnouncementCategory.objects.create(announcement=self.public_a, category=AnnouncementCategoryTag.ALERT)
+        AnnouncementCategory.objects.create(announcement=self.public_a, category=AnnouncementCategoryTag.ADVISORY)
+
+        mdrrmo = User.objects.create_user(
+            username='read_test_mdrrmo',
+            password='Correct-Horse-Battery-Staple-123!',
+            role=UserRole.MDRRMO_OFFICER,
+            status=UserStatus.ACTIVE,
+        )
+
+        # MDRRMO sees all 4 announcements (public_a, public_b, internal, other_brgy).
+        self.client.force_authenticate(mdrrmo)
+        self.assertEqual(self.client.get(reverse('announcement-unread-count')).json()['unread_count'], 4)
+
+        # Merely viewing list or detail GET endpoints must NOT change read status.
+        self.assertEqual(self.client.get(reverse('announcement-list')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('announcement-detail', args=[self.public_a.announcement_id])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('announcement-unread-count')).json()['unread_count'], 4)
+        self.assertEqual(AnnouncementRead.objects.filter(user=mdrrmo).count(), 0)
+
+        # Marking the same announcement twice must not create duplicate rows.
+        url = reverse('announcement-mark-read', args=[self.public_a.announcement_id])
+        self.assertEqual(self.client.post(url).json()['unread_count'], 3)
+        self.assertEqual(self.client.post(url).json()['unread_count'], 3)
+        self.assertEqual(AnnouncementRead.objects.filter(user=mdrrmo, announcement=self.public_a).count(), 1)
+
+        # Resident cannot mark an internal or other-barangay announcement as read.
+        self.client.force_authenticate(self.resident)
+        self.assertEqual(
+            self.client.post(reverse('announcement-mark-read', args=[self.internal.announcement_id])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(reverse('announcement-mark-read', args=[self.other_brgy_announcement.announcement_id])).status_code,
+            404,
+        )
+        self.assertEqual(self.client.get(reverse('announcement-unread-count')).json()['unread_count'], 2)
+
+        # Read status persists across logout/login (fresh client).
+        fresh_client = APIClient()
+        fresh_client.force_authenticate(mdrrmo)
+        self.assertEqual(fresh_client.get(reverse('announcement-unread-count')).json()['unread_count'], 3)

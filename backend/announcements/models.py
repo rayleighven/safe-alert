@@ -58,6 +58,33 @@ class AnnouncementCategory(models.Model):
         return f"{self.announcement.title} - {self.category}"
 
 
+class AnnouncementRead(models.Model):
+    """Per-user read receipt for an announcement (residents and staff)."""
+    read_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    announcement = models.ForeignKey(Announcement, on_delete=models.CASCADE, related_name='reads')
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='announcement_reads',
+    )
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'announcement_reads'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['announcement', 'user'],
+                name='announcement_read_user_uniq',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'announcement'], name='ann_read_user_ann_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} read {self.announcement_id}"
+
+
 class SMSNotification(TimeStampedModel, ArchivableModel):
     sms_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     barangay = models.ForeignKey(Barangay, on_delete=models.PROTECT, related_name='sms_notifications')

@@ -9,14 +9,19 @@ from core.choices import DeliveryStatus, SMSStatus
 from .models import SMSLog
 from .sms_gateway import fetch_sms_status, send_sms
 
-# Maps Semaphore's own status vocabulary (+ our synthetic 'Simulated') onto
-# the app's DeliveryStatus choices.
+# Maps gateway status vocabulary (PhilSMS + Semaphore + our synthetic
+# 'Simulated') onto the app's DeliveryStatus choices.
 SEMAPHORE_STATUS_MAP = {
     'Sent': DeliveryStatus.DELIVERED,
+    'Delivered': DeliveryStatus.DELIVERED,
     'Queued': DeliveryStatus.PENDING,
     'Pending': DeliveryStatus.PENDING,
     'Failed': DeliveryStatus.FAILED,
     'Refunded': DeliveryStatus.FAILED,
+    'Undelivered': DeliveryStatus.FAILED,
+    'Error': DeliveryStatus.FAILED,
+    'Rejected': DeliveryStatus.FAILED,
+    'Expired': DeliveryStatus.FAILED,
     'Simulated': DeliveryStatus.SIMULATED,
 }
 

@@ -45,9 +45,12 @@
           class="flex min-h-11 items-center gap-2 rounded-md border border-ochre-line bg-ochre-soft px-3 text-sm font-semibold text-ochre-strong transition-colors hover:bg-ochre-line"
           title="View community announcements and advisories"
         >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
-          </svg>
+          <span class="relative inline-flex shrink-0">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+            </svg>
+            <AnnouncementBadge :count="unreadAnnouncementCount" ring-class="ring-2 ring-ochre-soft" />
+          </span>
           <span class="whitespace-nowrap">Advisories</span>
         </router-link>
 
@@ -118,14 +121,18 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useAnnouncementsStore } from '@/stores/announcements'
 import { getPostSignOutRoute } from '@/services/rememberedSignIn'
 import AppNavBar from '@/components/AppNavBar.vue'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import CurrentDateTime from '@/components/CurrentDateTime.vue'
 import MediaImage from '@/components/MediaImage.vue'
+import AnnouncementBadge from '@/components/announcements/AnnouncementBadge.vue'
 
 const authStore = useAuthStore()
+const announcementsStore = useAnnouncementsStore()
 const router = useRouter()
+const unreadAnnouncementCount = computed(() => announcementsStore.unreadCount)
 
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'User')
 const userInitials = computed(() => displayName.value?.slice(0, 2).toUpperCase() || 'U')
@@ -169,6 +176,7 @@ function handleLogout() {
 
 async function confirmLogout() {
   showLogoutConfirm.value = false
+  announcementsStore.reset()
   await authStore.logout()
   router.push(getPostSignOutRoute())
 }

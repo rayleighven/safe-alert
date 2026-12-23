@@ -251,16 +251,22 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 PASSWORD_RESET_OTP_TTL_MINUTES = config('PASSWORD_RESET_OTP_TTL_MINUTES', default=10, cast=int)
 PASSWORD_RESET_OTP_MAX_ATTEMPTS = config('PASSWORD_RESET_OTP_MAX_ATTEMPTS', default=5, cast=int)
 
-# SMS gateway (Semaphore — semaphore.co). SMS_DRY_RUN defaults to True so the
-# app is safe to run with no credentials at all — nothing gets sent, nothing
-# gets spent, until this is explicitly set to False in .env once real
-# credentials exist. Switching to live sending is then just an env var
+# SMS gateway (supports 'philsms' and 'semaphore'). SMS_DRY_RUN defaults to True
+# so the app is safe to run with no credentials at all — nothing gets sent,
+# nothing gets spent, until this is explicitly set to False in .env once real
+# credentials exist. Switching providers or going live is just an env var
 # change, not a code change.
+SMS_PROVIDER = config('SMS_PROVIDER', default='philsms').strip().lower()
 SMS_DRY_RUN = config('SMS_DRY_RUN', default=True, cast=bool)
 # When true, a broadcast is queued (one Pending SMSLog per recipient) and the
 # request returns immediately; `python manage.py dispatch_sms_queue` performs
 # the gateway calls. Keep false for small barangays / local development.
 SMS_ASYNC = config('SMS_ASYNC', default=False, cast=bool)
+# PhilSMS (dashboard.philsms.com — legacy accounts use app.philsms.com)
+PHILSMS_BASE_URL = config('PHILSMS_BASE_URL', default='https://dashboard.philsms.com').strip().rstrip('/')
+PHILSMS_API_TOKEN = config('PHILSMS_API_TOKEN', default='').strip()
+PHILSMS_SENDER_ID = config('PHILSMS_SENDER_ID', default='PhilSMS').strip()
+# Semaphore (semaphore.co) — retained so switching back only needs SMS_PROVIDER=semaphore
 SEMAPHORE_API_KEY = config('SEMAPHORE_API_KEY', default='')
 
 # Write application logs to stdout so the hosting platform can collect them.

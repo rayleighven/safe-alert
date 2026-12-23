@@ -58,7 +58,11 @@
           <p class="mt-1 line-clamp-2 text-sm leading-relaxed text-ink-secondary">{{ urgentAnnouncement.body }}</p>
         </div>
       </div>
-      <AppButton variant="secondary" to="/announcements" class="shrink-0">
+      <AppButton
+        variant="secondary"
+        :to="{ name: 'announcement-detail', params: { id: urgentAnnouncement.announcement_id } }"
+        class="shrink-0"
+      >
         <span>View updates</span>
       </AppButton>
     </section>
@@ -702,6 +706,7 @@ const purokStats = computed(() => {
 const maxPurokCount = computed(() => Math.max(1, ...purokStats.value.map((group) => group.total)))
 
 const urgentAnnouncement = computed(() => announcements.value.find((announcement) => {
+  if (announcement.is_read) return false
   const urgent = (announcement.categories || []).some((category) => ['Emergency', 'Alert'].includes(category.category))
   const notExpired = !announcement.expires_at || new Date(announcement.expires_at) > new Date()
   return urgent && notExpired

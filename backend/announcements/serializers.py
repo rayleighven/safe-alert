@@ -7,7 +7,7 @@ from rest_framework import serializers
 from core.choices import RecipientType
 from core.serializers import StrictModelSerializer
 
-from .models import Announcement, AnnouncementCategory, SMSLog, SMSNotification
+from .models import Announcement, AnnouncementCategory, AnnouncementRead, SMSLog, SMSNotification
 
 
 class AnnouncementCategorySerializer(StrictModelSerializer):
@@ -19,13 +19,14 @@ class AnnouncementCategorySerializer(StrictModelSerializer):
 
 class AnnouncementSerializer(StrictModelSerializer):
     categories = AnnouncementCategorySerializer(many=True, required=False)
+    is_read = serializers.SerializerMethodField()
 
     class Meta:
         model = Announcement
         fields = [
             'announcement_id', 'barangay', 'title', 'body', 'is_public', 'posted_by',
             'image', 'image_url', 'published_at', 'expires_at', 'created_at', 'updated_at',
-            'is_archived', 'archived_at', 'categories',
+            'is_archived', 'archived_at', 'categories', 'is_read',
         ]
         # posted_by is always server-set from the requesting user. barangay
         # is too, EXCEPT for the MDRRMO Officer — they may choose one barangay
@@ -37,9 +38,19 @@ class AnnouncementSerializer(StrictModelSerializer):
         # overridden server-side.
         read_only_fields = [
             'announcement_id', 'posted_by',
-            'created_at', 'updated_at', 'is_archived', 'archived_at',
+            'created_at', 'updated_at', 'is_archived', 'archived_at', 'is_read',
         ]
         extra_kwargs = {'barangay': {'required': False, 'allow_null': True}}
+
+    def get_is_read(self, obj):
+        annotated = getattr(obj, 'is_read', None)
+        if annotated is not None:
+            return bool(annotated)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return False
+        return AnnouncementRead.objects.filter(announcement=obj, user=user).exists()
 
     def to_internal_value(self, data):
         # Multipart form submissions (used when an image file is attached)

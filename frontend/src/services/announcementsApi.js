@@ -28,6 +28,18 @@ export function archiveAnnouncement(announcementId) {
   return api.delete(`/announcements/${announcementId}/`)
 }
 
+export function getUnreadAnnouncementCount() {
+  return api.get('/announcements/unread-count/')
+}
+
+export function markAnnouncementRead(announcementId) {
+  return api.post(`/announcements/${announcementId}/mark-read/`)
+}
+
+export function markAllAnnouncementsRead() {
+  return api.post('/announcements/mark-all-read/')
+}
+
 export function listSmsNotifications(params) {
   return params ? api.get('/sms-notifications/', { params }) : api.get('/sms-notifications/')
 }

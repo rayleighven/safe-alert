@@ -27,6 +27,30 @@
 </template>
 
 <script setup>
+import { onBeforeUnmount, onMounted } from 'vue'
 import Sidebar from '@/components/dashboard/Sidebar.vue'
 import TopBar from '@/components/dashboard/TopBar.vue'
+import { useAnnouncementsStore } from '@/stores/announcements'
+
+const announcementsStore = useAnnouncementsStore()
+let unreadPollTimer
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    announcementsStore.refreshUnreadCount()
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  announcementsStore.refreshUnreadCount()
+  unreadPollTimer = window.setInterval(() => {
+    announcementsStore.refreshUnreadCount()
+  }, 60_000)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.clearInterval(unreadPollTimer)
+})
 </script>

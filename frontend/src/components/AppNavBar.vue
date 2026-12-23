@@ -132,9 +132,12 @@
         </router-link>
 
         <router-link to="/announcements" class="mobile-nav-link" active-class="mobile-nav-active" @click="closeMenu">
-          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H6a2 2 0 0 0-2 2Zm11.5-3.5a5 5 0 0 1 0 9" />
-          </svg>
+          <span class="relative inline-flex shrink-0">
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H6a2 2 0 0 0-2 2Zm11.5-3.5a5 5 0 0 1 0 9" />
+            </svg>
+            <AnnouncementBadge :count="unreadAnnouncementCount" ring-class="ring-2 ring-navy-chrome" />
+          </span>
           <span>Announcements</span>
         </router-link>
 
@@ -213,6 +216,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useAnnouncementsStore } from '@/stores/announcements'
 import { getPostSignOutRoute } from '@/services/rememberedSignIn'
 import { getPermissions } from '@/services/permissions'
 import { useFocusTrap } from '@/composables/useFocusTrap'
@@ -220,13 +224,16 @@ import safeAlertLogo from '@/assets/images/safe-alert-logo.png'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import CurrentDateTime from '@/components/CurrentDateTime.vue'
 import MediaImage from '@/components/MediaImage.vue'
+import AnnouncementBadge from '@/components/announcements/AnnouncementBadge.vue'
 
 defineProps({
   standalone: { type: Boolean, default: false },
 })
 
 const authStore = useAuthStore()
+const announcementsStore = useAnnouncementsStore()
 const router = useRouter()
+const unreadAnnouncementCount = computed(() => announcementsStore.unreadCount)
 const isMenuOpen = ref(false)
 const showLogoutConfirm = ref(false)
 const drawerRef = ref(null)
@@ -251,6 +258,7 @@ function handleLogout() {
 
 async function confirmLogout() {
   showLogoutConfirm.value = false
+  announcementsStore.reset()
   await authStore.logout()
   router.push(getPostSignOutRoute())
 }

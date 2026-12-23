@@ -116,7 +116,9 @@
           </time>
         </template>
 
-        <p v-else class="text-[15px] text-ink-muted">There are no public announcements right now.</p>
+        <p v-else class="text-[15px] text-ink-muted">
+          {{ announcements.length ? 'All caught up — no unread announcements.' : 'There are no public announcements right now.' }}
+        </p>
       </ResidentCard>
 
       <!-- Hazard information (kept on Home by request) -->
@@ -205,12 +207,12 @@ const householdDescription = computed(() => {
 })
 
 // Emergencies are shown once, in the shell banner. This card carries the newest
-// remaining update so nothing gets buried.
+// remaining unread update so read messages do not reappear on the dashboard.
 const latestAnnouncement = computed(() => {
   const sorted = [...props.announcements].sort(
     (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0),
   )
-  return sorted.find((announcement) => !isUrgentAnnouncement(announcement)) || null
+  return sorted.find((announcement) => !announcement.is_read && !isUrgentAnnouncement(announcement)) || null
 })
 
 function hasInteractiveLayer(type) {

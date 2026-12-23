@@ -76,7 +76,9 @@ const routes = [
     path: '/disasters',
     name: 'disaster-management',
     component: () => import('@/views/incidents/DisasterDashboardView.vue'),
-    meta: { requiresAuth: true, roles: ROUTE_ROLES.disasterManage },
+    // Every barangay staff account can read the disaster records; write actions
+    // are gated inside the page (and by the API) per role.
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.disasterView },
   },
   {
     path: '/evacuation-centers/new',
@@ -107,6 +109,12 @@ const routes = [
     name: 'announcement-new',
     component: () => import('@/views/announcements/AnnouncementFormView.vue'),
     meta: { requiresAuth: true, roles: ROUTE_ROLES.announcementManage },
+  },
+  {
+    path: '/announcements/:id',
+    name: 'announcement-detail',
+    component: () => import('@/views/announcements/AnnouncementDetailView.vue'),
+    meta: { requiresAuth: true, roles: ROUTE_ROLES.announcementView },
   },
   {
     path: '/announcements/:id/edit',
@@ -205,6 +213,7 @@ const pageMeta = {
   'evacuation-center-edit': ['Edit Evacuation Center | SAFE-ALERT', 'Update evacuation center information.'],
   'evacuation-center-detail': ['Evacuation Center Details | SAFE-ALERT', 'View evacuation center details and check-ins.'],
   announcements: ['Announcements | SAFE-ALERT', 'Read community safety announcements and advisories.'],
+  'announcement-detail': ['Announcement Details | SAFE-ALERT', 'Read the full community safety announcement or advisory.'],
   'announcement-new': ['New Announcement | SAFE-ALERT', 'Create a community safety announcement.'],
   'announcement-edit': ['Edit Announcement | SAFE-ALERT', 'Update a community safety announcement.'],
   'sms-notifications': ['SMS Broadcasts | SAFE-ALERT', 'Send and review emergency SMS broadcasts.'],

@@ -17,9 +17,16 @@
             class="absolute inset-x-5 top-0 h-0.5 rounded-full bg-ochre"
             aria-hidden="true"
           />
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" :d="tab.icon" />
-          </svg>
+          <span class="relative inline-flex">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" :d="tab.icon" />
+            </svg>
+            <AnnouncementBadge
+              v-if="tab.key === 'announcements'"
+              :count="unreadCount"
+              ring-class="ring-2 ring-surface"
+            />
+          </span>
           <span class="max-w-full text-center text-[10px] font-semibold leading-tight sm:text-[11px]">{{ tab.label }}</span>
         </router-link>
       </li>
@@ -50,10 +57,14 @@
 <script setup>
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { useAnnouncementsStore } from '@/stores/announcements'
+import AnnouncementBadge from '@/components/announcements/AnnouncementBadge.vue'
 
 defineEmits(['more'])
 
 const route = useRoute()
+const announcementsStore = useAnnouncementsStore()
+const unreadCount = computed(() => announcementsStore.unreadCount)
 
 const tabs = [
   { key: 'home', label: 'Home', to: '/dashboard', icon: 'm3 10.5 9-7 9 7V20a1 1 0 0 1-1 1h-4.5v-6h-7v6H4a1 1 0 0 1-1-1V10.5Z' },

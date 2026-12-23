@@ -32,14 +32,17 @@
             class="res-nav-link flex-1 justify-center"
             :aria-current="isCurrent(item.match) ? 'page' : undefined"
           >
-            <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
-            </svg>
+            <span class="relative inline-flex shrink-0">
+              <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
+              </svg>
+              <AnnouncementBadge
+                v-if="item.key === 'announcements'"
+                :count="unreadUpdateCount"
+                :ring-class="isCurrent(item.match) ? 'ring-2 ring-surface' : 'ring-2 ring-navy'"
+              />
+            </span>
             <span class="whitespace-nowrap">{{ item.label }}</span>
-            <span
-              v-if="item.key === 'announcements' && unreadUpdateCount"
-              class="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-ochre-soft px-1.5 py-0.5 text-[11px] font-bold leading-none text-ochre-strong"
-            >{{ unreadUpdateCount > 99 ? '99+' : unreadUpdateCount }}</span>
           </router-link>
         </nav>
 
@@ -102,7 +105,7 @@
           <p class="mt-0.5 line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{{ urgentAnnouncement.title }}</p>
         </div>
         <router-link
-          to="/announcements"
+          :to="{ name: 'announcement-detail', params: { id: urgentAnnouncement.announcement_id } }"
           class="shrink-0 self-center rounded-md px-2 py-2 text-sm font-semibold text-danger underline decoration-danger/40 underline-offset-4 transition-colors hover:decoration-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sa-focus)]"
         >
           View
@@ -141,17 +144,20 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useAnnouncementsStore } from '@/stores/announcements'
 import { getPostSignOutRoute } from '@/services/rememberedSignIn'
 import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import BottomTabs from '@/components/resident/BottomTabs.vue'
 import MoreSheet from '@/components/resident/MoreSheet.vue'
 import MediaImage from '@/components/MediaImage.vue'
+import AnnouncementBadge from '@/components/announcements/AnnouncementBadge.vue'
 import { findUrgentAnnouncement } from '@/services/announcementUrgency'
 import logo from '@/assets/images/safe-alert-logo.png'
 import * as announcementsApi from '@/services/announcementsApi'
 import { listResults } from '@/services/api'
 
 const authStore = useAuthStore()
+const announcementsStore = useAnnouncementsStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -159,9 +165,8 @@ const showLogoutConfirm = ref(false)
 const showMore = ref(false)
 const isProfileMenuOpen = ref(false)
 const profileMenuRef = ref(null)
-const unreadUpdateCount = ref(0)
+const unreadUpdateCount = computed(() => announcementsStore.unreadCount)
 const announcements = ref([])
-const announcementsSeenKey = computed(() => `safe-alert:resident-updates-seen:${authStore.user?.user_id || 'resident'}`)
 let updatesPollTimer
 
 const displayName = computed(() => authStore.user?.first_name || authStore.user?.username || 'Resident')
@@ -175,51 +180,36 @@ const desktopLinks = [
   { key: 'maps', label: 'Hazard maps', to: '/hazard-maps', icon: 'm9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Zm0-15v15m6-12v15', match: (path) => path.startsWith('/hazard-maps') },
 ]
 
-const urgentAnnouncement = computed(() => findUrgentAnnouncement(announcements.value))
+const urgentAnnouncement = computed(() => findUrgentAnnouncement(announcements.value, new Date(), { unreadOnly: true }))
 
 function isCurrent(match) {
   return match(route.path)
 }
 
-function getSeenAnnouncementIds() {
-  try {
-    const stored = localStorage.getItem(announcementsSeenKey.value)
-    return stored === null ? null : new Set(JSON.parse(stored))
-  } catch {
-    return new Set()
-  }
-}
-
 async function refreshUpdateCount() {
   try {
-    const response = await announcementsApi.listAnnouncements({ page_size: 20 })
-    const items = listResults(response)
-    announcements.value = items
-    const currentIds = items.map((item) => item.announcement_id).filter(Boolean)
-    let seenIds = getSeenAnnouncementIds()
-
-    // Use the current feed as a baseline on first visit; only later posts are new.
-    if (seenIds === null) {
-      seenIds = new Set(currentIds)
-      localStorage.setItem(announcementsSeenKey.value, JSON.stringify([...seenIds]))
-    }
-
-    if (route.path === '/announcements') {
-      currentIds.forEach((id) => seenIds.add(id))
-      localStorage.setItem(announcementsSeenKey.value, JSON.stringify([...seenIds]))
-      unreadUpdateCount.value = 0
-      return
-    }
-
-    unreadUpdateCount.value = currentIds.filter((id) => !seenIds.has(id)).length
+    const [feedResponse] = await Promise.all([
+      announcementsApi.listAnnouncements({ page_size: 20 }),
+      announcementsStore.refreshUnreadCount(),
+    ])
+    announcements.value = listResults(feedResponse)
   } catch {
     // Keep the last known count and announcement if the feed is unavailable.
   }
 }
 
-watch(() => route.path, (path) => {
+watch(() => route.path, () => {
   closeProfileMenu()
-  if (path === '/announcements') refreshUpdateCount()
+})
+
+watch(() => announcementsStore.unreadCount, (nextCount, prevCount) => {
+  if (nextCount < prevCount) {
+    if (nextCount === 0) {
+      announcements.value = announcements.value.map((item) => ({ ...item, is_read: true }))
+    } else {
+      refreshUpdateCount()
+    }
+  }
 })
 
 function toggleProfileMenu() {
@@ -236,14 +226,20 @@ function handleDocumentClick(event) {
   }
 }
 
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshUpdateCount()
+}
+
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   refreshUpdateCount()
   updatesPollTimer = window.setInterval(refreshUpdateCount, 60_000)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleDocumentClick)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.clearInterval(updatesPollTimer)
 })
 
@@ -255,6 +251,7 @@ function handleSignOutRequest() {
 
 async function confirmLogout() {
   showLogoutConfirm.value = false
+  announcementsStore.reset()
   await authStore.logout()
   router.push(getPostSignOutRoute())
 }

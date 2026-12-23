@@ -35,9 +35,9 @@ export function urgencyOf(announcement) {
 }
 
 /** Most recent non-expired urgent announcement, or null. */
-export function findUrgentAnnouncement(announcements, now = new Date()) {
+export function findUrgentAnnouncement(announcements, now = new Date(), { unreadOnly = false } = {}) {
   if (!Array.isArray(announcements)) return null
   return announcements
-    .filter((announcement) => isUrgentAnnouncement(announcement, now))
+    .filter((announcement) => isUrgentAnnouncement(announcement, now) && (!unreadOnly || !announcement.is_read))
     .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0] || null
 }
